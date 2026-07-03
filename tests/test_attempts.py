@@ -164,6 +164,53 @@ def test_save_answer_round_trip(client: TestClient) -> None:
     )
 
 
+def test_save_image_feedback_round_trip(client: TestClient) -> None:
+    author = TestClient(client.app)
+    _make_user(author, "auth1", ROLE_AUTHOR)
+    _login(author, "auth1")
+    _seed_task(author, code="t1", n_q=2)
+
+    _make_user(client, "doc1", ROLE_DOCTOR)
+    _login(client, "doc1")
+    r = client.post("/api/attempts", json={"task_code": "t1"})
+    a = r.json()
+    qid = a["questions"][0]["id"]
+
+    r = client.put(
+        f"/api/attempts/{a['id']}/answers/{qid}",
+        json={"answer_text": "良性", "image_feedback": "unclear"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["image_feedback"] == "unclear"
+
+    r = client.put(
+        f"/api/attempts/{a['id']}/answers/{qid}",
+        json={"answer_text": "良性", "image_feedback": "incorrect"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["image_feedback"] == "incorrect"
+
+    r = client.put(
+        f"/api/attempts/{a['id']}/answers/{qid}",
+        json={"answer_text": "良性", "image_feedback": "incorrect"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["image_feedback"] == "incorrect"
+
+    r = client.put(
+        f"/api/attempts/{a['id']}/answers/{qid}",
+        json={"answer_text": "良性", "image_feedback": ""},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["image_feedback"] == ""
+
+    r = client.put(
+        f"/api/attempts/{a['id']}/answers/{qid}",
+        json={"answer_text": "良性", "image_feedback": "bad"},
+    )
+    assert r.status_code == 422
+
+
 def test_doctor_starts_specific_batch_and_only_gets_batch_questions(
     client: TestClient,
 ) -> None:

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.models import (
     ALL_CAREER_STAGES,
+    ALL_IMAGE_FEEDBACK,
     CAREER_GRADUATE,
     CAREER_OTHER,
     CAREER_PRACTITIONER,
@@ -267,8 +268,16 @@ class AttemptCreate(BaseModel):
 class AnswerInput(BaseModel):
     answer_text: str = Field(default="", max_length=64)
     note: str = Field(default="", max_length=2000)
+    image_feedback: str = Field(default="", max_length=16)
     review_flag: bool = False
     time_spent_seconds: int = Field(default=0, ge=0)
+
+    @field_validator("image_feedback")
+    @classmethod
+    def validate_image_feedback(cls, value: str) -> str:
+        if value not in ALL_IMAGE_FEEDBACK:
+            raise ValueError("无效的图像反馈类型")
+        return value
 
 
 class AnswerSnapshot(BaseModel):
@@ -277,6 +286,7 @@ class AnswerSnapshot(BaseModel):
     question_id: int
     answer_text: str
     note: str
+    image_feedback: str = ""
     review_flag: bool = False
     time_spent_seconds: int = 0
     updated_at: datetime
@@ -306,6 +316,7 @@ class AttemptResultRow(BaseModel):
     batch_position: int = 0
     answer_text: str
     note: str
+    image_feedback: str = ""
     review_flag: bool = False
     time_spent_seconds: int = 0
 
@@ -370,6 +381,7 @@ class AdminAttemptDetailRow(BaseModel):
     ground_truth: str
     answer_text: str
     note: str
+    image_feedback: str = ""
     review_flag: bool
     time_spent_seconds: int
     is_correct: bool

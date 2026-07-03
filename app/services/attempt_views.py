@@ -91,6 +91,7 @@ def build_in_progress_view(db: Session, attempt: Attempt, task: Task) -> Attempt
                 question_id=answer.question_id,
                 answer_text=answer.answer_text,
                 note=answer.note,
+                image_feedback=answer.image_feedback or "",
                 review_flag=bool(answer.review_flag),
                 time_spent_seconds=answer.time_spent_seconds,
                 updated_at=answer.updated_at,
@@ -118,6 +119,7 @@ def build_result_view(db: Session, attempt: Attempt) -> AttemptResult:
                 batch_position=question.batch_position,
                 answer_text=answer.answer_text if answer else "",
                 note=answer.note if answer else "",
+                image_feedback=answer.image_feedback if answer else "",
                 review_flag=bool(answer and answer.review_flag),
                 time_spent_seconds=answer.time_spent_seconds if answer else 0,
             )

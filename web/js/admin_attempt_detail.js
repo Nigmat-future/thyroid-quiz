@@ -63,6 +63,15 @@ function buildAucCurve(rows) {
   });
 }
 
+const IMAGE_FEEDBACK_LABELS = {
+  unclear: "图片不清晰",
+  incorrect: "图片有误",
+};
+
+function imageFeedbackLabel(value) {
+  return IMAGE_FEEDBACK_LABELS[value] || "";
+}
+
 function correctnessChip(row) {
   if (!row.answer_text) return `<span class="chip chip-muted">未答</span>`;
   return row.is_correct
@@ -159,6 +168,7 @@ function renderDetailRows(rows) {
       <td>
         ${row.time_spent_seconds || 0}s
         ${row.review_flag ? `<span class="history-subtext">需复核</span>` : ""}
+        ${imageFeedbackLabel(row.image_feedback) ? `<span class="history-subtext">${escapeHtml(imageFeedbackLabel(row.image_feedback))}</span>` : ""}
       </td>
     </tr>
   `).join("");

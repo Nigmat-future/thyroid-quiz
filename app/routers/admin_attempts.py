@@ -191,6 +191,7 @@ def get_attempt_detail(
                 ground_truth=question.ground_truth,
                 answer_text=answer_text,
                 note=answer.note if answer else "",
+                image_feedback=answer.image_feedback if answer else "",
                 review_flag=bool(answer and answer.review_flag),
                 time_spent_seconds=answer.time_spent_seconds if answer else 0,
                 is_correct=is_answer_correct(answer_text, question.ground_truth),

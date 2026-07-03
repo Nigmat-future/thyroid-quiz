@@ -109,6 +109,7 @@ class AdminAttemptDetailRow(BaseModel):
     ground_truth: str
     answer_text: str
     note: str
+    image_feedback: str = ""
     review_flag: bool
     time_spent_seconds: int
     is_correct: bool

@@ -35,6 +35,11 @@ ALL_CAREER_STAGES = (CAREER_GRADUATE, CAREER_PRACTITIONER, CAREER_OTHER)
 STATUS_IN_PROGRESS = "in_progress"
 STATUS_SUBMITTED = "submitted"
 
+# 图像反馈（医生在判读页标记）
+IMAGE_FEEDBACK_UNCLEAR = "unclear"
+IMAGE_FEEDBACK_INCORRECT = "incorrect"
+ALL_IMAGE_FEEDBACK = ("", IMAGE_FEEDBACK_UNCLEAR, IMAGE_FEEDBACK_INCORRECT)
+
 
 class User(Base):
     __tablename__ = "users"
@@ -193,6 +198,7 @@ class Answer(Base):
     )
     answer_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    image_feedback: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     review_flag: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     time_spent_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)

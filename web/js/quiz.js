@@ -18,6 +18,10 @@ let imagePreloadToken = 0;
 let highlightUnanswered = false;
 
 const SAVE_DEBOUNCE_MS = 600;
+const IMAGE_FEEDBACK = {
+  unclear: "unclear",
+  incorrect: "incorrect",
+};
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -39,6 +43,7 @@ function ensureAnswer(questionId) {
     answersMap.set(questionId, {
       answer_text: "",
       note: "",
+      image_feedback: "",
       review_flag: false,
       time_spent_seconds: 0,
       dirty: false,
@@ -88,6 +93,10 @@ function setSaveState(label, kind = "muted") {
   $("meta-save").textContent = label;
 }
 
+function answerHasSavedContent(ans) {
+  return Boolean(ans.answer_text || ans.note || ans.review_flag || ans.image_feedback);
+}
+
 function questionLabel(q, idx) {
   const pos = Number.isFinite(q.batch_position) ? q.batch_position + 1 : idx + 1;
   return String(pos);
@@ -126,6 +135,7 @@ async function load() {
     answersMap.set(a.question_id, {
       answer_text: a.answer_text || "",
       note: a.note || "",
+      image_feedback: a.image_feedback || "",
       review_flag: Boolean(a.review_flag),
       time_spent_seconds: Math.max(0, a.time_spent_seconds || 0),
       dirty: false,
@@ -240,7 +250,11 @@ function renderQuestion(idx) {
   $("review-toggle").classList.toggle("is-on", Boolean(cur.review_flag));
   $("review-toggle").setAttribute("aria-pressed", cur.review_flag ? "true" : "false");
   $("review-toggle").textContent = cur.review_flag ? "已标记复查" : "标记复查";
-  setSaveState(cur.dirty ? "待保存" : (cur.answer_text || cur.note || cur.review_flag ? "已保存" : "未保存"), cur.dirty ? "muted" : (cur.answer_text || cur.note || cur.review_flag ? "success" : "muted"));
+  renderImageFeedback(cur.image_feedback || "");
+  setSaveState(
+    cur.dirty ? "待保存" : (answerHasSavedContent(cur) ? "已保存" : "未保存"),
+    cur.dirty ? "muted" : (answerHasSavedContent(cur) ? "success" : "muted"),
+  );
 
   const optsEl = $("answer-options");
   optsEl.innerHTML = optionsForDisplay.map((opt, i) => `
@@ -322,6 +336,26 @@ function toggleReview() {
   renderNav();
 }
 
+function renderImageFeedback(value) {
+  ["unclear", "incorrect"].forEach((key) => {
+    const btn = $(`feedback-${key}`);
+    if (!btn) return;
+    const active = value === IMAGE_FEEDBACK[key];
+    btn.classList.toggle("is-on", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
+
+function toggleImageFeedback(value) {
+  const q = currentQuestion();
+  const ans = ensureAnswer(q.id);
+  ans.image_feedback = ans.image_feedback === value ? "" : value;
+  ans.dirty = true;
+  renderImageFeedback(ans.image_feedback);
+  setSaveState("保存中...", "muted");
+  scheduleSave();
+}
+
 async function goTo(idx) {
   if (idx < 0 || idx >= attempt.questions.length || idx === currentIdx) return false;
   const saved = await flushSave({ includeTime: true });
@@ -357,11 +391,13 @@ async function persistAnswer(questionId, { includeTime = false } = {}) {
     const saved = await api("PUT", `/api/attempts/${attempt.id}/answers/${q.id}`, {
       answer_text: cur.answer_text || "",
       note: cur.note || "",
+      image_feedback: cur.image_feedback || "",
       review_flag: Boolean(cur.review_flag),
       time_spent_seconds: Math.max(0, cur.time_spent_seconds || 0),
     });
     cur.answer_text = saved.answer_text || "";
     cur.note = saved.note || "";
+    cur.image_feedback = saved.image_feedback || "";
     cur.review_flag = Boolean(saved.review_flag);
     cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, saved.time_spent_seconds || 0);
     cur.dirty = false;
@@ -417,6 +453,8 @@ function bindControls() {
     else setQuizFeedback("");
   });
   $("review-toggle").addEventListener("click", toggleReview);
+  $("feedback-unclear")?.addEventListener("click", () => toggleImageFeedback(IMAGE_FEEDBACK.unclear));
+  $("feedback-incorrect")?.addEventListener("click", () => toggleImageFeedback(IMAGE_FEEDBACK.incorrect));
   $("submit-btn").addEventListener("click", openSubmitReview);
   $("submit-cancel-btn").addEventListener("click", closeSubmitReview);
   $("submit-confirm-btn").addEventListener("click", doSubmit);

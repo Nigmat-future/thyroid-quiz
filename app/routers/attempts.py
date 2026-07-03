@@ -155,6 +155,7 @@ def upsert_answer(
             question_id=question.id,
             answer_text=payload.answer_text,
             note=payload.note,
+            image_feedback=payload.image_feedback,
             review_flag=1 if payload.review_flag else 0,
             time_spent_seconds=payload.time_spent_seconds,
             updated_at=now,
@@ -163,6 +164,7 @@ def upsert_answer(
     else:
         existing.answer_text = payload.answer_text
         existing.note = payload.note
+        existing.image_feedback = payload.image_feedback
         existing.review_flag = 1 if payload.review_flag else 0
         existing.time_spent_seconds = max(
             existing.time_spent_seconds or 0,
@@ -177,6 +179,7 @@ def upsert_answer(
         question_id=existing.question_id,
         answer_text=existing.answer_text,
         note=existing.note,
+        image_feedback=existing.image_feedback or "",
         review_flag=bool(existing.review_flag),
         time_spent_seconds=existing.time_spent_seconds,
         updated_at=existing.updated_at,

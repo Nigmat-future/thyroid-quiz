@@ -1113,6 +1113,33 @@ h2 .chip {
   object-fit: contain;
 }
 
+.image-feedback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-4);
+}
+
+.image-feedback-btn {
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.image-feedback-btn.is-on[data-value="unclear"] {
+  border-color: #c9b56a;
+  background: var(--warning-soft);
+  color: #675116;
+}
+
+.image-feedback-btn.is-on[data-value="incorrect"] {
+  border-color: #d9a7a3;
+  background: var(--danger-soft);
+  color: #8a332e;
+}
+
 .answer-block {
   margin-bottom: var(--space-4);
 }

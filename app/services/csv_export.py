@@ -103,7 +103,7 @@ def stream_answers_csv(db: Session) -> Iterator[bytes]:
         "question_id", "order_index", "batch_index", "batch_position",
         "answer_text", "ground_truth", "is_correct",
         "truth_binary", "doctor_malignancy_score",
-        "review_flag", "time_spent_seconds",
+        "review_flag", "image_feedback", "time_spent_seconds",
         "source_center", "source_file_path",
         "note", "submitted_at",
     ])
@@ -137,6 +137,7 @@ def stream_answers_csv(db: Session) -> Iterator[bytes]:
             truth_binary if truth_binary is not None else "",
             malignancy_score if malignancy_score is not None else "",
             1 if ans.review_flag else 0,
+            ans.image_feedback or "",
             ans.time_spent_seconds,
             source_center,
             source_file_path,
