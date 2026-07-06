@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import io
+from datetime import datetime
 
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import ROLE_ADMIN, ROLE_AUTHOR, ROLE_DOCTOR, User
+from app.models import ROLE_ADMIN, ROLE_AUTHOR, ROLE_DOCTOR, Answer, Attempt, STATUS_SUBMITTED, User
 from tests.conftest import register_user
 
 
@@ -27,7 +28,7 @@ def _png(seed: int) -> bytes:
 def _make_user(client: TestClient, username: str, role: str) -> int:
     response = register_user(client, username, display_name=username)
     assert response.status_code == 201
-    if role == ROLE_AUTHOR or role == ROLE_ADMIN:
+    if role in (ROLE_AUTHOR, ROLE_ADMIN):
         with SessionLocal() as db:
             user = db.scalar(select(User).where(User.username == username))
             assert user is not None
@@ -90,18 +91,39 @@ def test_dedupe_keeps_latest_submitted_attempt(client: TestClient) -> None:
         assert response.status_code == 200, response.text
     assert doctor.post(f"/api/attempts/{first['id']}/submit").status_code == 200
 
-    second = doctor.post(
+    retry = doctor.post(
         "/api/attempts",
         json={"task_code": "dedupe_task", "batch_index": 0},
-    ).json()
-    assert second["id"] != first["id"]
-    for question in questions:
-        response = doctor.put(
-            f"/api/attempts/{second['id']}/answers/{question['id']}",
-            json={"answer_text": "B"},
+    )
+    assert retry.status_code == 409, retry.text
+
+    with SessionLocal() as db:
+        kept = db.get(Attempt, first["id"])
+        assert kept is not None
+        duplicate = Attempt(
+            user_id=kept.user_id,
+            task_id=kept.task_id,
+            batch_index=kept.batch_index,
+            status=STATUS_SUBMITTED,
+            score=kept.score,
+            total=kept.total,
+            correct=kept.correct,
+            started_at=datetime.utcnow(),
+            updated_at=datetime.utcnow(),
+            submitted_at=datetime.utcnow(),
         )
-        assert response.status_code == 200, response.text
-    assert doctor.post(f"/api/attempts/{second['id']}/submit").status_code == 200
+        db.add(duplicate)
+        db.flush()
+        for question in questions:
+            db.add(
+                Answer(
+                    attempt_id=duplicate.id,
+                    question_id=question["id"],
+                    answer_text="B",
+                )
+            )
+        db.commit()
+        duplicate_id = duplicate.id
 
     admin = TestClient(client.app)
     _make_user(admin, "dedupe_admin", ROLE_ADMIN)
@@ -115,7 +137,7 @@ def test_dedupe_keeps_latest_submitted_attempt(client: TestClient) -> None:
     payload = dry_run.json()
     assert payload["duplicate_slots"] == 1
     assert payload["removed_attempts"] == 1
-    assert payload["actions"][0]["kept_attempt_id"] == second["id"]
+    assert payload["actions"][0]["kept_attempt_id"] == duplicate_id
     assert first["id"] in payload["actions"][0]["removed_attempt_ids"]
 
     apply = admin.post(
@@ -127,4 +149,4 @@ def test_dedupe_keeps_latest_submitted_attempt(client: TestClient) -> None:
 
     rows = admin.get(f"/api/admin/attempts?task_code=dedupe_task&user_id={doctor_id}").json()
     assert len(rows) == 1
-    assert rows[0]["id"] == second["id"]
+    assert rows[0]["id"] == duplicate_id

@@ -90,6 +90,19 @@ def create_or_resume_attempt(
         )
     )
     if existing is None:
+        submitted = db.scalar(
+            select(Attempt).where(
+                Attempt.user_id == user.id,
+                Attempt.task_id == task.id,
+                Attempt.batch_index == batch_index,
+                Attempt.status == STATUS_SUBMITTED,
+            )
+        )
+        if submitted is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "该批次已提交，请到完成情况页查看",
+            )
         existing = Attempt(
             user_id=user.id,
             task_id=task.id,

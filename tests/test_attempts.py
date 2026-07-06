@@ -97,6 +97,29 @@ def test_doctor_starts_attempt_and_can_resume(client: TestClient) -> None:
     assert r2.json()["id"] == a1["id"]
 
 
+def test_doctor_cannot_restart_submitted_batch(client: TestClient) -> None:
+    author = TestClient(client.app)
+    _make_user(author, "auth_resubmit", ROLE_AUTHOR)
+    _login(author, "auth_resubmit")
+    _seed_task(author, code="t_resubmit", n_q=2, opts=["A", "B"], gts=["A", "B"])
+
+    _make_user(client, "doc_resubmit", ROLE_DOCTOR)
+    _login(client, "doc_resubmit")
+
+    attempt = client.post("/api/attempts", json={"task_code": "t_resubmit"}).json()
+    for question in attempt["questions"]:
+        response = client.put(
+            f"/api/attempts/{attempt['id']}/answers/{question['id']}",
+            json={"answer_text": "A"},
+        )
+        assert response.status_code == 200, response.text
+    assert client.post(f"/api/attempts/{attempt['id']}/submit").status_code == 200
+
+    retry = client.post("/api/attempts", json={"task_code": "t_resubmit"})
+    assert retry.status_code == 409, retry.text
+    assert "已提交" in retry.json()["detail"]
+
+
 def test_doctor_cannot_attempt_unpublished(client: TestClient) -> None:
     author = TestClient(client.app)
     _make_user(author, "auth1", ROLE_AUTHOR)
