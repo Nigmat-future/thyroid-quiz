@@ -10,8 +10,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Answer, Attempt, Question, Task, User
+from app.models import (
+    IMAGE_FEEDBACK_INCORRECT,
+    IMAGE_FEEDBACK_UNCLEAR,
+    Answer,
+    Attempt,
+    Question,
+    Task,
+    User,
+)
 from app.schemas_admin import (
+    AdminAttemptDedupeRequest,
+    AdminAttemptDedupeResult,
     AdminAttemptDetail,
     AdminAttemptDetailRow,
     AdminAttemptDetailTask,
@@ -20,6 +30,7 @@ from app.schemas_admin import (
     AdminPerformanceMetrics,
     AttemptSummary,
 )
+from app.services.dedupe_attempts import dedupe_submitted_attempts
 from app.services.admin_user_metrics import summarize_attempt_groups
 from app.services.attempt_metrics import (
     AnswerMetricRow,
@@ -52,6 +63,20 @@ def _questions_of_attempt(db: Session, attempt: Attempt) -> list[Question]:
 def _answer_map(db: Session, attempt_id: int) -> dict[int, Answer]:
     answers = db.scalars(select(Answer).where(Answer.attempt_id == attempt_id)).all()
     return {answer.question_id: answer for answer in answers}
+
+
+def _image_feedback_counts(answers_by_question: dict[int, Answer]) -> tuple[int, int]:
+    unclear = sum(
+        1
+        for answer in answers_by_question.values()
+        if answer.image_feedback == IMAGE_FEEDBACK_UNCLEAR
+    )
+    incorrect = sum(
+        1
+        for answer in answers_by_question.values()
+        if answer.image_feedback == IMAGE_FEEDBACK_INCORRECT
+    )
+    return unclear, incorrect
 
 
 def _metric_rows(
@@ -101,6 +126,7 @@ def list_attempts(
         questions = _questions_of_attempt(db, attempt)
         answers_by_question = _answer_map(db, attempt.id)
         metrics = summarize_attempt_metrics(_metric_rows(questions, answers_by_question))
+        feedback_unclear, feedback_incorrect = _image_feedback_counts(answers_by_question)
         out.append(
             AttemptSummary(
                 id=attempt.id,
@@ -117,6 +143,8 @@ def list_attempts(
                 correct=metrics.correct,
                 answered=metrics.answered,
                 auc=metrics.auc,
+                feedback_unclear=feedback_unclear,
+                feedback_incorrect=feedback_incorrect,
                 started_at=attempt.started_at,
                 submitted_at=attempt.submitted_at,
             )
@@ -176,6 +204,7 @@ def get_attempt_detail(
     questions = _questions_of_attempt(db, attempt)
     answers_by_question = _answer_map(db, attempt.id)
     metrics = summarize_attempt_metrics(_metric_rows(questions, answers_by_question))
+    feedback_unclear, feedback_incorrect = _image_feedback_counts(answers_by_question)
     rows: list[AdminAttemptDetailRow] = []
     for question in questions:
         answer = answers_by_question.get(question.id)
@@ -230,6 +259,8 @@ def get_attempt_detail(
             npv=metrics.npv,
             sensitivity=metrics.sensitivity,
             specificity=metrics.specificity,
+            feedback_unclear=feedback_unclear,
+            feedback_incorrect=feedback_incorrect,
         ),
         rows=rows,
     )
@@ -243,6 +274,38 @@ def _csv_response(stream, filename: str) -> StreamingResponse:
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",
         },
+    )
+
+
+@admin_attempts_router.post(
+    "/attempts/dedupe-duplicates",
+    response_model=AdminAttemptDedupeResult,
+)
+def dedupe_duplicate_attempts(
+    payload: AdminAttemptDedupeRequest,
+    db: Session = Depends(get_db),
+) -> AdminAttemptDedupeResult:
+    actions, removed_count = dedupe_submitted_attempts(
+        db,
+        usernames=payload.usernames,
+        task_code=payload.task_code,
+        dry_run=payload.dry_run,
+    )
+    return AdminAttemptDedupeResult(
+        dry_run=payload.dry_run,
+        duplicate_slots=len(actions),
+        removed_attempts=removed_count,
+        actions=[
+            {
+                "username": action.username,
+                "display_name": action.display_name,
+                "task_code": action.task_code,
+                "batch_index": action.batch_index,
+                "kept_attempt_id": action.kept_attempt_id,
+                "removed_attempt_ids": action.removed_attempt_ids,
+            }
+            for action in actions
+        ],
     )
 
 

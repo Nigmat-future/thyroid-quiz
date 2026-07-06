@@ -22,6 +22,8 @@ class AdminPerformanceMetrics(BaseModel):
     npv: float | None
     sensitivity: float | None
     specificity: float | None
+    feedback_unclear: int = 0
+    feedback_incorrect: int = 0
 
 
 class AdminUserSummary(UserPublic):
@@ -62,6 +64,8 @@ class AttemptSummary(BaseModel):
     correct: int | None
     answered: int | None = None
     auc: float | None = None
+    feedback_unclear: int = 0
+    feedback_incorrect: int = 0
     started_at: datetime
     submitted_at: datetime | None
 
@@ -86,6 +90,28 @@ class AdminAttemptUserSummary(BaseModel):
     npv: float | None = None
     sensitivity: float | None = None
     specificity: float | None = None
+
+
+class AdminAttemptDedupeAction(BaseModel):
+    username: str
+    display_name: str | None = None
+    task_code: str
+    batch_index: int
+    kept_attempt_id: int
+    removed_attempt_ids: list[int]
+
+
+class AdminAttemptDedupeResult(BaseModel):
+    dry_run: bool
+    duplicate_slots: int
+    removed_attempts: int
+    actions: list[AdminAttemptDedupeAction]
+
+
+class AdminAttemptDedupeRequest(BaseModel):
+    usernames: list[str] | None = None
+    task_code: str | None = "fna_binary_5class"
+    dry_run: bool = True
 
 
 class AdminAttemptDetailUser(BaseModel):

@@ -1,0 +1,9 @@
+.tmp/
+.superpowers/
+artifacts/
+output/
+terminals/
+mcps/
+upload_failures_thyroid_quiz*.csv
+*.tar.gz
+*.db
