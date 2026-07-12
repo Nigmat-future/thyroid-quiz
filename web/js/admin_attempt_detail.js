@@ -1,6 +1,6 @@
 import { apiGet } from "./api.js";
 
-const DETAIL_COLSPAN = 9;
+const DETAIL_COLSPAN = 11;
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -14,6 +14,13 @@ function formatPercent(value) {
 
 export function formatAuc(value) {
   return typeof value === "number" ? value.toFixed(3) : "-";
+}
+
+export function formatSubmitAttempts(attempt) {
+  const clicks = attempt.submit_click_count || 0;
+  const blocked = attempt.blocked_unanswered_count || 0;
+  if (!clicks && !blocked && !(attempt.api_success_count || 0)) return "-";
+  return `点击 ${clicks} / 拦住 ${blocked}`;
 }
 
 function formatMetricCount(value) {
@@ -88,6 +95,8 @@ function renderMetrics(metrics) {
       <div><span>正确率</span><strong>${formatPercent(metrics.accuracy)}</strong></div>
       <div><span>AUC</span><strong>${formatAuc(metrics.auc)}</strong></div>
       <div><span>AUC样本</span><strong>${metrics.auc_positive}/${metrics.auc_negative}</strong></div>
+      <div><span>图片不清晰</span><strong>${formatMetricCount(metrics.feedback_unclear)}</strong></div>
+      <div><span>图片有误</span><strong>${formatMetricCount(metrics.feedback_incorrect)}</strong></div>
     </div>`;
 }
 
@@ -165,25 +174,93 @@ function renderDetailRows(rows) {
         ${escapeHtml(row.source_center || "-")}
         <span class="history-subtext">${escapeHtml(row.source_file_path || "")}</span>
       </td>
+      <td>${imageFeedbackLabel(row.image_feedback) ? escapeHtml(imageFeedbackLabel(row.image_feedback)) : "-"}</td>
       <td>
         ${row.time_spent_seconds || 0}s
         ${row.review_flag ? `<span class="history-subtext">需复核</span>` : ""}
-        ${imageFeedbackLabel(row.image_feedback) ? `<span class="history-subtext">${escapeHtml(imageFeedbackLabel(row.image_feedback))}</span>` : ""}
       </td>
     </tr>
   `).join("");
+}
+
+function formatSubmitProgress(stats) {
+  if (!stats) return "-";
+  const clicks = stats.submit_click_count || 0;
+  const blocked = stats.blocked_unanswered_count || 0;
+  if (!clicks && !blocked && !(stats.api_success_count || 0)) return "-";
+  return `点击 ${clicks} / 拦住 ${blocked}`;
+}
+
+const SUBMIT_OUTCOME_LABELS = {
+  blocked_unanswered: "未答完被拦",
+  modal_opened: "打开确认框",
+  confirm_clicked: "确认提交",
+  save_failed: "保存失败",
+  api_error: "提交接口失败",
+  api_success: "提交成功",
+  api_incomplete: "接口判定未答完",
+  already_submitted: "已提交幂等",
+};
+
+const SUBMIT_STAGE_LABELS = {
+  review: "点提交",
+  confirm: "确认框",
+  api: "服务端",
+};
+
+function renderSubmitStats(stats) {
+  const s = stats || {};
+  return `
+    <div class="attempt-metrics">
+      <div><span>点提交</span><strong>${formatMetricCount(s.submit_click_count || 0)}</strong></div>
+      <div><span>未答拦住</span><strong>${formatMetricCount(s.blocked_unanswered_count || 0)}</strong></div>
+      <div><span>打开确认</span><strong>${formatMetricCount(s.modal_opened_count || 0)}</strong></div>
+      <div><span>确认点击</span><strong>${formatMetricCount(s.confirm_clicked_count || 0)}</strong></div>
+      <div><span>提交成功</span><strong>${formatMetricCount(s.api_success_count || 0)}</strong></div>
+    </div>`;
+}
+
+function renderSubmitEvents(events) {
+  if (!Array.isArray(events) || !events.length) {
+    return `<p class="brand-copy">暂无提交尝试记录。</p>`;
+  }
+  return `
+    <table class="history-table">
+      <thead>
+        <tr><th>时间</th><th>阶段</th><th>结果</th><th>已答/未答/总题</th><th>备注</th></tr>
+      </thead>
+      <tbody>
+        ${events.map((event) => `
+          <tr>
+            <td>${escapeHtml(event.created_at ? new Date(event.created_at).toLocaleString("zh-CN", { hour12: false }) : "-")}</td>
+            <td>${escapeHtml(SUBMIT_STAGE_LABELS[event.stage] || event.stage)}</td>
+            <td>${escapeHtml(SUBMIT_OUTCOME_LABELS[event.outcome] || event.outcome)}</td>
+            <td>${formatMetricCount(event.answered)} / ${formatMetricCount(event.unanswered)} / ${formatMetricCount(event.total)}</td>
+            <td>${escapeHtml(event.detail || "-")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>`;
 }
 
 function renderAttemptDetail(detail) {
   return `
     <div class="attempt-detail">
       ${renderMetrics(detail.metrics)}
+      <section class="auc-curve-card">
+        <div class="auc-curve-head">
+          <h3>提交尝试</h3>
+          <span>${formatSubmitProgress(detail.submit_stats)}</span>
+        </div>
+        ${renderSubmitStats(detail.submit_stats)}
+        ${renderSubmitEvents(detail.submit_events)}
+      </section>
       ${renderAucCurve(detail.rows)}
       <table class="history-table attempt-detail-table">
         <thead>
           <tr>
             <th>题号</th><th>图像</th><th>用户答案</th><th>标准答案</th>
-            <th>结果</th><th>AUC风险分</th><th>真值(0良/1恶)</th><th>来源</th><th>用时</th>
+            <th>结果</th><th>AUC风险分</th><th>真值(0良/1恶)</th><th>来源</th><th>图像反馈</th><th>用时</th>
           </tr>
         </thead>
         <tbody>${renderDetailRows(detail.rows)}</tbody>

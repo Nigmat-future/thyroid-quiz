@@ -503,15 +503,32 @@ function submitStats() {
   return { total, answered, unanswered, review, totalSeconds };
 }
 
+function reportSubmitEvent(stage, outcome, stats, detail) {
+  const unansweredCount = Array.isArray(stats?.unanswered)
+    ? stats.unanswered.length
+    : (stats?.unanswered ?? null);
+  const payload = {
+    stage,
+    outcome,
+    answered: stats?.answered ?? null,
+    unanswered: unansweredCount,
+    total: stats?.total ?? null,
+  };
+  if (detail) payload.detail = String(detail).slice(0, 255);
+  return apiPost(`/api/attempts/${attempt.id}/submit-events`, payload).catch(() => null);
+}
+
 function openSubmitReview() {
   accrueCurrentTime();
   flushSave({ includeTime: true }).then((saved) => {
     if (!saved) {
       setQuizFeedback("当前题保存失败，请检查网络后重试。");
+      reportSubmitEvent("review", "save_failed", submitStats(), "flushSave failed");
       return;
     }
     const stats = submitStats();
     if (stats.unanswered.length > 0) {
+      reportSubmitEvent("review", "blocked_unanswered", stats);
       setUnansweredHighlight(true);
       setQuizFeedback(
         `还有 ${stats.unanswered.length} 题未作答，请完成全部 ${stats.total} 题后再提交。`,
@@ -521,11 +538,13 @@ function openSubmitReview() {
       if (firstIdx !== currentIdx) goTo(firstIdx);
       return;
     }
+    reportSubmitEvent("review", "modal_opened", stats);
     setUnansweredHighlight(false);
     setQuizFeedback("");
     renderSubmitModal(stats);
   }).catch((e) => {
     setQuizFeedback("保存失败：" + (e.message || "请检查网络"), "error");
+    reportSubmitEvent("review", "save_failed", submitStats(), e.message || "save error");
   });
 }
 
@@ -565,8 +584,12 @@ async function doSubmit() {
   $("submit-confirm-btn").disabled = true;
   $("submit-btn").disabled = true;
 
+  const preStats = submitStats();
+  reportSubmitEvent("confirm", "confirm_clicked", preStats);
+
   const saved = await flushAllDirty();
   if (!saved) {
+    reportSubmitEvent("confirm", "save_failed", preStats, "flushAllDirty failed");
     setQuizFeedback("保存失败，请检查网络后重试再提交。");
     $("submit-confirm-btn").disabled = false;
     $("submit-btn").disabled = false;
@@ -576,6 +599,7 @@ async function doSubmit() {
 
   const stats = submitStats();
   if (stats.unanswered.length > 0) {
+    reportSubmitEvent("confirm", "blocked_unanswered", stats);
     closeSubmitReview();
     setUnansweredHighlight(true);
     setQuizFeedback(
@@ -594,6 +618,7 @@ async function doSubmit() {
     await apiPost(`/api/attempts/${attempt.id}/submit`);
     window.location.href = `/result/${attempt.id}`;
   } catch (e) {
+    reportSubmitEvent("confirm", "api_error", stats, e.message || "submit failed");
     setQuizFeedback("提交失败：" + e.message, "error");
     $("submit-confirm-btn").disabled = false;
     $("submit-btn").disabled = false;

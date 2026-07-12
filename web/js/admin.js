@@ -1,6 +1,6 @@
 // 平台管理：账号管理 + 判读记录筛选 + 数据导出
 import { apiDelete, apiGet, apiPatch } from "./api.js";
-import { bindAttemptDetailButtons, formatAuc } from "./admin_attempt_detail.js";
+import { bindAttemptDetailButtons, formatAuc, formatSubmitAttempts } from "./admin_attempt_detail.js";
 import { bindCareerStageField, formatCareerLabel, fillCareerFields } from "./career.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
@@ -51,6 +51,41 @@ function renderAttemptAgreement(attempt) {
   if (!attempt.answered) return "-";
   return `${attempt.correct}/${attempt.answered} (${formatPercent(attempt.score)})`
     + `<span class="history-subtext">已答 ${attempt.answered}/${attempt.total || 0}</span>`;
+}
+function renderAttemptFeedback(attempt) {
+  const unclear = attempt.feedback_unclear || 0;
+  const incorrect = attempt.feedback_incorrect || 0;
+  if (!unclear && !incorrect) return "-";
+  const parts = [];
+  if (unclear) parts.push(`不清晰 ${unclear}`);
+  if (incorrect) parts.push(`有误 ${incorrect}`);
+  return parts.join(" · ");
+}
+function renderFeedbackSummaryBanner(list) {
+  const unclear = list.reduce((sum, item) => sum + (item.feedback_unclear || 0), 0);
+  const incorrect = list.reduce((sum, item) => sum + (item.feedback_incorrect || 0), 0);
+  const total = unclear + incorrect;
+  if (!total) {
+    return `
+      <div class="summary-block feedback-summary">
+        <div class="panel-head summary-head">
+          <div><p class="eyebrow">图像反馈汇总</p><h3>当前筛选</h3></div>
+        </div>
+        <p class="brand-copy">暂无图像反馈记录。</p>
+      </div>`;
+  }
+  return `
+    <div class="summary-block feedback-summary">
+      <div class="panel-head summary-head">
+        <div><p class="eyebrow">图像反馈汇总</p><h3>当前筛选</h3></div>
+      </div>
+      <div class="feedback-summary-grid">
+        <div class="summary-card"><span>反馈总数</span><strong>${total}</strong></div>
+        <div class="summary-card"><span>图片不清晰</span><strong>${unclear}</strong></div>
+        <div class="summary-card"><span>图片有误</span><strong>${incorrect}</strong></div>
+        <div class="summary-card"><span>涉及判读记录</span><strong>${list.filter((item) => (item.feedback_unclear || 0) + (item.feedback_incorrect || 0) > 0).length}</strong></div>
+      </div>
+    </div>`;
 }
 function renderAttemptSummaryTable(list) {
   if (!list.length) return `<p class="brand-copy">当前筛选下暂无用户汇总。</p>`;
@@ -213,17 +248,19 @@ async function loadAttempts() {
       apiGet("/api/admin/attempts/user-summaries" + (q ? "?" + q : "")),
       apiGet("/api/admin/attempts" + (q ? "?" + q : "")),
     ]);
-    summaryRoot.innerHTML = renderAttemptSummaryTable(summaryList);
+    summaryRoot.innerHTML = renderFeedbackSummaryBanner(list) + renderAttemptSummaryTable(summaryList);
     if (!list.length) { root.innerHTML = `<p class="brand-copy">无结果</p>`; return; }
     root.innerHTML = `
       <table class="history-table">
-        <thead><tr><th>ID</th><th>用户</th><th>研究任务</th><th>状态</th><th>Accuracy</th><th>AUC</th><th>开始</th><th>提交</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>用户</th><th>研究任务</th><th>状态</th><th>图像反馈</th><th>提交尝试</th><th>Accuracy</th><th>AUC</th><th>开始</th><th>提交</th><th></th></tr></thead>
         <tbody>${list.map((attempt) => `
           <tr>
             <td>${attempt.id}</td>
             <td>${escapeHtml(attempt.username)}${attempt.display_name ? ` (${escapeHtml(attempt.display_name)})` : ""}</td>
-            <td>${escapeHtml(attempt.task_name)} <code>${escapeHtml(attempt.task_code)}</code></td>
+            <td>${escapeHtml(attempt.task_name)} <code>${escapeHtml(attempt.task_code)}</code><span class="history-subtext">批次 ${(attempt.batch_index || 0) + 1}</span></td>
             <td><span class="chip ${attempt.status === "submitted" ? "chip-success" : "chip-muted"}">${STATUS_LABELS[attempt.status] || attempt.status}</span></td>
+            <td>${escapeHtml(renderAttemptFeedback(attempt))}</td>
+            <td>${escapeHtml(formatSubmitAttempts(attempt))}</td>
             <td>${renderAttemptAgreement(attempt)}</td>
             <td>${formatAuc(attempt.auc)}</td>
             <td>${fmt(attempt.started_at)}</td>

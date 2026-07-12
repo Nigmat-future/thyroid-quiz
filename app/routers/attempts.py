@@ -14,6 +14,10 @@ from app.models import (
     ROLE_DOCTOR,
     STATUS_IN_PROGRESS,
     STATUS_SUBMITTED,
+    SUBMIT_EVENT_SOURCE_CLIENT,
+    SUBMIT_OUTCOME_ALREADY_SUBMITTED,
+    SUBMIT_OUTCOME_API_INCOMPLETE,
+    SUBMIT_OUTCOME_API_SUCCESS,
     Answer,
     Attempt,
     Question,
@@ -27,6 +31,8 @@ from app.schemas import (
     AttemptHistoryItem,
     AttemptInProgress,
     AttemptResult,
+    AttemptSubmitEventCreate,
+    AttemptSubmitEventCreated,
 )
 from app.services.attempt_views import (
     build_attempt_history_items,
@@ -34,6 +40,10 @@ from app.services.attempt_views import (
     build_result_view,
 )
 from app.services.scoring import IncompleteAttemptError, submit_attempt
+from app.services.submit_events import (
+    record_server_submit_outcome,
+    record_submit_event,
+)
 
 attempts_router = APIRouter(prefix="/api/attempts", tags=["attempts"])
 
@@ -199,6 +209,34 @@ def upsert_answer(
     )
 
 
+@attempts_router.post(
+    "/{attempt_id}/submit-events",
+    response_model=AttemptSubmitEventCreated,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_submit_event(
+    attempt_id: int,
+    payload: AttemptSubmitEventCreate,
+    user: User = Depends(require_profile_complete),
+    db: Session = Depends(get_db),
+) -> AttemptSubmitEventCreated:
+    attempt = _own_attempt_or_404(db, attempt_id, user)
+    if attempt.status != STATUS_IN_PROGRESS:
+        raise HTTPException(status.HTTP_409_CONFLICT, "该答题已提交，无法再记录提交尝试")
+    event = record_submit_event(
+        db,
+        attempt=attempt,
+        source=SUBMIT_EVENT_SOURCE_CLIENT,
+        stage=payload.stage,
+        outcome=payload.outcome,
+        answered=payload.answered,
+        unanswered=payload.unanswered,
+        total=payload.total,
+        detail=payload.detail,
+    )
+    return AttemptSubmitEventCreated(ok=True, id=event.id)
+
+
 @attempts_router.post("/{attempt_id}/submit", response_model=AttemptResult)
 def submit(
     attempt_id: int,
@@ -207,12 +245,34 @@ def submit(
 ) -> AttemptResult:
     attempt = _own_attempt_or_404(db, attempt_id, user)
     if attempt.status == STATUS_SUBMITTED:
+        record_server_submit_outcome(
+            db,
+            attempt=attempt,
+            outcome=SUBMIT_OUTCOME_ALREADY_SUBMITTED,
+        )
         # 幂等：已提交直接返回结果
         return build_result_view(db, attempt)
     try:
         submit_attempt(db, attempt)
     except IncompleteAttemptError as exc:
+        record_server_submit_outcome(
+            db,
+            attempt=attempt,
+            outcome=SUBMIT_OUTCOME_API_INCOMPLETE,
+            unanswered=exc.unanswered,
+            total=exc.total,
+            answered=(exc.total - exc.unanswered) if exc.total is not None else None,
+            detail=str(exc),
+        )
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    record_server_submit_outcome(
+        db,
+        attempt=attempt,
+        outcome=SUBMIT_OUTCOME_API_SUCCESS,
+        answered=attempt.total,
+        unanswered=0,
+        total=attempt.total,
+    )
     return build_result_view(db, attempt)
 
 

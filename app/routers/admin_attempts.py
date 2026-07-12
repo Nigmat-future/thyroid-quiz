@@ -28,6 +28,8 @@ from app.schemas_admin import (
     AdminAttemptDetailUser,
     AdminAttemptUserSummary,
     AdminPerformanceMetrics,
+    AdminSubmitEventItem,
+    AdminSubmitEventStats,
     AttemptSummary,
 )
 from app.services.dedupe_attempts import dedupe_submitted_attempts
@@ -42,6 +44,11 @@ from app.services.attempt_metrics import (
 from app.services.csv_export import stream_answers_csv, stream_attempts_csv
 from app.services.fna import parse_source_note
 from app.services.storage import public_url_of
+from app.services.submit_events import (
+    aggregate_submit_events,
+    aggregate_submit_events_for_attempts,
+    list_submit_events,
+)
 
 admin_attempts_router = APIRouter()
 
@@ -121,12 +128,16 @@ def list_attempts(
     db: Session = Depends(get_db),
 ) -> list[AttemptSummary]:
     rows = db.execute(_attempt_query(task_code, user_id, status_)).all()
+    submit_stats = aggregate_submit_events_for_attempts(
+        db, [attempt.id for attempt, _user, _task in rows]
+    )
     out: list[AttemptSummary] = []
     for attempt, user, task in rows:
         questions = _questions_of_attempt(db, attempt)
         answers_by_question = _answer_map(db, attempt.id)
         metrics = summarize_attempt_metrics(_metric_rows(questions, answers_by_question))
         feedback_unclear, feedback_incorrect = _image_feedback_counts(answers_by_question)
+        stats = submit_stats.get(attempt.id)
         out.append(
             AttemptSummary(
                 id=attempt.id,
@@ -145,6 +156,12 @@ def list_attempts(
                 auc=metrics.auc,
                 feedback_unclear=feedback_unclear,
                 feedback_incorrect=feedback_incorrect,
+                submit_click_count=stats.submit_click_count if stats else 0,
+                blocked_unanswered_count=stats.blocked_unanswered_count if stats else 0,
+                modal_opened_count=stats.modal_opened_count if stats else 0,
+                confirm_clicked_count=stats.confirm_clicked_count if stats else 0,
+                api_success_count=stats.api_success_count if stats else 0,
+                last_submit_event_at=stats.last_submit_event_at if stats else None,
                 started_at=attempt.started_at,
                 submitted_at=attempt.submitted_at,
             )
@@ -205,6 +222,8 @@ def get_attempt_detail(
     answers_by_question = _answer_map(db, attempt.id)
     metrics = summarize_attempt_metrics(_metric_rows(questions, answers_by_question))
     feedback_unclear, feedback_incorrect = _image_feedback_counts(answers_by_question)
+    submit_event_rows = list_submit_events(db, attempt.id, limit=50)
+    submit_stats = aggregate_submit_events(submit_event_rows)
     rows: list[AdminAttemptDetailRow] = []
     for question in questions:
         answer = answers_by_question.get(question.id)
@@ -262,6 +281,28 @@ def get_attempt_detail(
             feedback_unclear=feedback_unclear,
             feedback_incorrect=feedback_incorrect,
         ),
+        submit_stats=AdminSubmitEventStats(
+            submit_click_count=submit_stats.submit_click_count,
+            blocked_unanswered_count=submit_stats.blocked_unanswered_count,
+            modal_opened_count=submit_stats.modal_opened_count,
+            confirm_clicked_count=submit_stats.confirm_clicked_count,
+            api_success_count=submit_stats.api_success_count,
+            last_submit_event_at=submit_stats.last_submit_event_at,
+        ),
+        submit_events=[
+            AdminSubmitEventItem(
+                id=event.id,
+                source=event.source,
+                stage=event.stage,
+                outcome=event.outcome,
+                answered=event.answered,
+                unanswered=event.unanswered,
+                total=event.total,
+                detail=event.detail,
+                created_at=event.created_at,
+            )
+            for event in submit_event_rows
+        ],
         rows=rows,
     )
 
@@ -307,6 +348,7 @@ def dedupe_duplicate_attempts(
             for action in actions
         ],
     )
+
 
 
 @admin_attempts_router.get("/exports/attempts.csv")

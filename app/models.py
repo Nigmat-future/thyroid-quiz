@@ -40,6 +40,39 @@ IMAGE_FEEDBACK_UNCLEAR = "unclear"
 IMAGE_FEEDBACK_INCORRECT = "incorrect"
 ALL_IMAGE_FEEDBACK = ("", IMAGE_FEEDBACK_UNCLEAR, IMAGE_FEEDBACK_INCORRECT)
 
+# 提交尝试事件
+SUBMIT_EVENT_SOURCE_CLIENT = "client"
+SUBMIT_EVENT_SOURCE_SERVER = "server"
+ALL_SUBMIT_EVENT_SOURCES = (SUBMIT_EVENT_SOURCE_CLIENT, SUBMIT_EVENT_SOURCE_SERVER)
+
+SUBMIT_EVENT_STAGE_REVIEW = "review"
+SUBMIT_EVENT_STAGE_CONFIRM = "confirm"
+SUBMIT_EVENT_STAGE_API = "api"
+ALL_SUBMIT_EVENT_STAGES = (
+    SUBMIT_EVENT_STAGE_REVIEW,
+    SUBMIT_EVENT_STAGE_CONFIRM,
+    SUBMIT_EVENT_STAGE_API,
+)
+
+SUBMIT_OUTCOME_BLOCKED_UNANSWERED = "blocked_unanswered"
+SUBMIT_OUTCOME_MODAL_OPENED = "modal_opened"
+SUBMIT_OUTCOME_CONFIRM_CLICKED = "confirm_clicked"
+SUBMIT_OUTCOME_SAVE_FAILED = "save_failed"
+SUBMIT_OUTCOME_API_ERROR = "api_error"
+SUBMIT_OUTCOME_API_SUCCESS = "api_success"
+SUBMIT_OUTCOME_API_INCOMPLETE = "api_incomplete"
+SUBMIT_OUTCOME_ALREADY_SUBMITTED = "already_submitted"
+ALL_SUBMIT_EVENT_OUTCOMES = (
+    SUBMIT_OUTCOME_BLOCKED_UNANSWERED,
+    SUBMIT_OUTCOME_MODAL_OPENED,
+    SUBMIT_OUTCOME_CONFIRM_CLICKED,
+    SUBMIT_OUTCOME_SAVE_FAILED,
+    SUBMIT_OUTCOME_API_ERROR,
+    SUBMIT_OUTCOME_API_SUCCESS,
+    SUBMIT_OUTCOME_API_INCOMPLETE,
+    SUBMIT_OUTCOME_ALREADY_SUBMITTED,
+)
+
 
 class User(Base):
     __tablename__ = "users"
@@ -179,6 +212,41 @@ class Attempt(Base):
     answers: Mapped[list[Answer]] = relationship(
         "Answer", back_populates="attempt", cascade="all, delete-orphan"
     )
+    submit_events: Mapped[list[AttemptSubmitEvent]] = relationship(
+        "AttemptSubmitEvent",
+        back_populates="attempt",
+        cascade="all, delete-orphan",
+    )
+
+
+class AttemptSubmitEvent(Base):
+    """提交尝试事件：前端点击与后端 /submit 结果。"""
+
+    __tablename__ = "attempt_submit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    attempt_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("attempts.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id"), nullable=False, index=True
+    )
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    stage: Mapped[str] = mapped_column(String(16), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(32), nullable=False)
+    answered: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    unanswered: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False, index=True
+    )
+
+    attempt: Mapped[Attempt] = relationship("Attempt", back_populates="submit_events")
+    user: Mapped[User] = relationship("User", foreign_keys=[user_id])
 
 
 class Answer(Base):

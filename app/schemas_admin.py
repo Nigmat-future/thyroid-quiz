@@ -66,6 +66,12 @@ class AttemptSummary(BaseModel):
     auc: float | None = None
     feedback_unclear: int = 0
     feedback_incorrect: int = 0
+    submit_click_count: int = 0
+    blocked_unanswered_count: int = 0
+    modal_opened_count: int = 0
+    confirm_clicked_count: int = 0
+    api_success_count: int = 0
+    last_submit_event_at: datetime | None = None
     started_at: datetime
     submitted_at: datetime | None
 
@@ -114,6 +120,7 @@ class AdminAttemptDedupeRequest(BaseModel):
     dry_run: bool = True
 
 
+
 class AdminAttemptDetailUser(BaseModel):
     id: int
     username: str
@@ -145,6 +152,27 @@ class AdminAttemptDetailRow(BaseModel):
     source_file_path: str
 
 
+class AdminSubmitEventItem(BaseModel):
+    id: int
+    source: str
+    stage: str
+    outcome: str
+    answered: int | None = None
+    unanswered: int | None = None
+    total: int | None = None
+    detail: str | None = None
+    created_at: datetime
+
+
+class AdminSubmitEventStats(BaseModel):
+    submit_click_count: int = 0
+    blocked_unanswered_count: int = 0
+    modal_opened_count: int = 0
+    confirm_clicked_count: int = 0
+    api_success_count: int = 0
+    last_submit_event_at: datetime | None = None
+
+
 class AdminAttemptDetail(BaseModel):
     id: int
     user: AdminAttemptDetailUser
@@ -158,4 +186,6 @@ class AdminAttemptDetail(BaseModel):
     updated_at: datetime
     submitted_at: datetime | None
     metrics: AdminPerformanceMetrics
+    submit_stats: AdminSubmitEventStats = AdminSubmitEventStats()
+    submit_events: list[AdminSubmitEventItem] = []
     rows: list[AdminAttemptDetailRow]

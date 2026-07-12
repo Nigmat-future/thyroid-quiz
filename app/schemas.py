@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.models import (
     ALL_CAREER_STAGES,
     ALL_IMAGE_FEEDBACK,
+    ALL_SUBMIT_EVENT_OUTCOMES,
+    ALL_SUBMIT_EVENT_STAGES,
     CAREER_GRADUATE,
     CAREER_OTHER,
     CAREER_PRACTITIONER,
@@ -348,6 +350,34 @@ class AttemptHistoryItem(BaseModel):
     total: int
     started_at: datetime
     submitted_at: datetime | None
+
+
+class AttemptSubmitEventCreate(BaseModel):
+    stage: str = Field(min_length=1, max_length=16)
+    outcome: str = Field(min_length=1, max_length=32)
+    answered: int | None = Field(default=None, ge=0)
+    unanswered: int | None = Field(default=None, ge=0)
+    total: int | None = Field(default=None, ge=0)
+    detail: str | None = Field(default=None, max_length=255)
+
+    @field_validator("stage")
+    @classmethod
+    def validate_stage(cls, value: str) -> str:
+        if value not in ALL_SUBMIT_EVENT_STAGES:
+            raise ValueError("无效的提交事件阶段")
+        return value
+
+    @field_validator("outcome")
+    @classmethod
+    def validate_outcome(cls, value: str) -> str:
+        if value not in ALL_SUBMIT_EVENT_OUTCOMES:
+            raise ValueError("无效的提交事件结果")
+        return value
+
+
+class AttemptSubmitEventCreated(BaseModel):
+    ok: bool = True
+    id: int
 
 
 class AdminAttemptMetrics(BaseModel):
