@@ -1,0 +1,10 @@
+timestamp_utc: 2026-07-22T02:45:00Z
+status: blocked
+blocker: Railway CLI not authenticated on cloud VM; INIT_ADMIN_USERNAME/PASSWORD unavailable
+user_count: 0
+answer_rows: 0
+auc_curve_point_count: 0
+prod_base_url: https://thyroid-quiz-production.up.railway.app
+prod_homepage_http: 200
+railway_project_hint: accomplished-passion (from GitHub deployment metadata)
+next_steps: authenticate Railway CLI (railway login or RAILWAY_TOKEN) then rerun scripts/fetch_prod_snapshots.sh
