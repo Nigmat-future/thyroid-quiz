@@ -11,7 +11,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from scripts.ai_team_enriched.common import (
-    EXPERT_COLS,
     TABLES,
     apply_plot_style,
     ensure_dirs,

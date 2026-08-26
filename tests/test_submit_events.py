@@ -11,9 +11,9 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.models import (
+    ROLE_ADMIN,
     ROLE_AUTHOR,
     ROLE_DOCTOR,
-    ROLE_ADMIN,
     AttemptSubmitEvent,
     User,
 )

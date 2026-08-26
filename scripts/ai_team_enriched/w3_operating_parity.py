@@ -12,7 +12,6 @@ import numpy as np
 
 from scripts.ai_team_enriched.common import (
     TABLES,
-    ai_pred,
     apply_plot_style,
     auc_score,
     binary_metrics,

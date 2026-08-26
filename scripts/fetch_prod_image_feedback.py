@@ -50,7 +50,7 @@ def curl_json(method: str, url: str, body: dict | None = None) -> tuple[int, obj
     try:
         status = int(code_line)
     except ValueError:
-        raise SystemExit(f"curl 无法解析状态码: {proc.stdout[-200:]}")
+        raise SystemExit(f"curl 无法解析状态码: {proc.stdout[-200:]}") from None
     payload_text = "\n".join(lines[:-1]).strip()
     if not payload_text:
         return status, None

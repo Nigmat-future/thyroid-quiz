@@ -17,7 +17,6 @@ from scripts.pub_stratified_analysis import (
     CENTER_MIN_PHYSICIANS_FOR_CLUSTER_BOOT,
     REGION_ORDER,
     _bootstrap_auc_ci_points,
-    build_stratum_reports_by_dim,
     group_by,
     load_qualified_records,
     load_thyropada_metrics,
@@ -67,7 +66,12 @@ def build_region_reports_all(records) -> list:
 
 
 def main() -> int:
-    from scripts.pub_plot_figures import GROUP_COLORS, LABEL_EN, LABEL_EN_FULL, plot_performance_dimension
+    from scripts.pub_plot_figures import (
+        GROUP_COLORS,
+        LABEL_EN,
+        LABEL_EN_FULL,
+        plot_performance_dimension,
+    )
 
     records = load_qualified_records()
     users = load_users()

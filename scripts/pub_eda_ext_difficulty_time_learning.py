@@ -12,7 +12,7 @@ import json
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -20,7 +20,6 @@ import numpy as np
 from openpyxl import Workbook
 
 from app.services.answer_dedupe import dedupe_latest_per_question
-from app.services.reader_identity import canonicalize_username
 from app.services.attempt_metrics import AucPoint, calculate_auc
 from app.services.fna import (
     ANSWER_CERTAIN_BENIGN,
@@ -28,6 +27,7 @@ from app.services.fna import (
     is_answer_correct,
     is_uncertain_answer,
 )
+from app.services.reader_identity import canonicalize_username
 from app.services.stratification import classify_years_binary
 from scripts.pub_plot_figures import (
     GROUP_COLORS,
@@ -599,7 +599,7 @@ def adjusted_learning_series(rows: list[Row]) -> list[dict]:
     case_err = _case_error_rate_by_question(rows)
     q_diff, _ = assign_difficulty(rows)
     band_counts = defaultdict(int)
-    for qid, band in q_diff.items():
+    for _qid, band in q_diff.items():
         band_counts[band] += 1
     total_q = sum(band_counts.values()) or 1
     band_weights = {b: band_counts.get(b, 0) / total_q for b in DIFF_ORDER}
@@ -683,7 +683,7 @@ def plot_difficulty(diff: dict, stem: Path, *, chinese: bool = False) -> None:
     n_series = 3 if has_ai else 2
     width = 0.22 if has_ai else 0.35
     offsets = [-(n_series - 1) / 2 + i for i in range(n_series)]
-    for ax, (key, ylabel, ylim, fmt) in zip(axes, metrics):
+    for ax, (key, ylabel, ylim, fmt) in zip(axes, metrics, strict=True):
         for i, years in enumerate(YEARS_ORDER):
             vals = []
             for d in DIFF_ORDER:
@@ -1038,7 +1038,7 @@ def build_summary(rows: list[Row]) -> dict:
 
     return {
         "meta": {
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": datetime.now(UTC).isoformat(),
             "source_csv": str(CSV_PATH),
             "qualified_physicians": len({r.username for r in rows}),
             "n_answers": len(rows),

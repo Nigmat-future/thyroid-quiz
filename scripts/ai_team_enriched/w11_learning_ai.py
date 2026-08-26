@@ -87,7 +87,7 @@ def run() -> dict[str, Any]:
     by_user: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for rec in records:
         by_user[rec["username"]].append(rec)
-    for user, items in by_user.items():
+    for _user, items in by_user.items():
         items.sort(key=lambda r: (r["batch_index"], r["question_id"]))
         n = len(items)
         for i, rec in enumerate(items):

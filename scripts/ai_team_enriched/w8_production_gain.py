@@ -12,7 +12,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from app.services.stratification import classify_hospital_tier, classify_title_tier, classify_years_binary
+from app.services.stratification import (
+    classify_hospital_tier,
+    classify_title_tier,
+    classify_years_binary,
+)
 from scripts.ai_team_enriched.common import (
     ANSWERS_EXPORT,
     EXPERT_NAMES,

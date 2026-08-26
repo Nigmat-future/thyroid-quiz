@@ -23,8 +23,8 @@ from sklearn.metrics import accuracy_score, confusion_matrix, roc_auc_score
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.services.attempt_metrics import AnswerMetricRow, summarize_attempt_metrics
-from app.services.fna import (
+from app.services.attempt_metrics import AnswerMetricRow, summarize_attempt_metrics  # noqa: E402
+from app.services.fna import (  # noqa: E402
     ANSWER_CERTAIN_BENIGN,
     ANSWER_CERTAIN_MALIGNANT,
     ANSWER_LIKELY_BENIGN,
@@ -238,7 +238,7 @@ def apply_strategies(df: pd.DataFrame) -> pd.DataFrame:
             maj_score.append(float(MALIGNANCY_SCORE_BY_ANSWER[winner]))
 
     bin_scores = []
-    for row_s, row_a in zip(S, A, strict=True):
+    for _row_s, row_a in zip(S, A, strict=True):
         mal = ben = 0
         for a in row_a:
             if a == ANSWER_UNCERTAIN:

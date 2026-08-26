@@ -224,7 +224,9 @@ def test_plot_learning_adds_thyropada_per_batch_series(
     # Adjusted panels use pooled reference lines.
     assert any("pooled" in str(line.get_label()) for line in figure.axes[2].get_lines())
     assert any("pooled" in str(line.get_label()) for line in figure.axes[3].get_lines())
-    ai_line = next(line for line in figure.axes[0].get_lines() if "ThyroPADA" in str(line.get_label()))
+    ai_line = next(
+        line for line in figure.axes[0].get_lines() if "ThyroPADA" in str(line.get_label())
+    )
     assert len(ai_line.get_xdata()) == 2
 
 

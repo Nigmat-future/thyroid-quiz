@@ -5,7 +5,13 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-from scripts.consensus_ai_viz.common import FIGURES, OUT_ROOT, ensure_dirs, update_manifest, write_json
+from scripts.consensus_ai_viz.common import (
+    FIGURES,
+    OUT_ROOT,
+    ensure_dirs,
+    update_manifest,
+    write_json,
+)
 
 PACKAGES = (
     ("fig01_case_plate", "scripts.consensus_ai_viz.fig01_case_plate"),

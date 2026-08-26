@@ -217,17 +217,17 @@ def run() -> dict[str, Any]:
 
     zh = (
         f"在四人专家全集上枚举 k=1..4 子集多数：人类 alone 平均准确率随 k 上升 "
-        f"({', '.join(f'k={k}:{100*v:.1f}%' for k,v in zip(ks, human_mean))})；"
+        f"({', '.join(f'k={k}:{100*v:.1f}%' for k,v in zip(ks, human_mean, strict=True))})；"
         f"加入 AI 作为额外一票（人类优先破平）后平均准确率为 "
-        f"{', '.join(f'k={k}:{100*v:.1f}%' for k,v in zip(ks, plus_mean))}。"
+        f"{', '.join(f'k={k}:{100*v:.1f}%' for k,v in zip(ks, plus_mean, strict=True))}。"
         f"AI alone 准确率 {100*(ai_m['accuracy'] or 0):.1f}%。"
         f"解读：AI 更像补第 2–3 读者的边际，而非整体取代四人会诊。"
     )
     en = (
         f"Enumerating k=1..4 expert subsets: mean human-only accuracy rises with k "
-        f"({', '.join(f'k={k}:{100*v:.1f}%' for k,v in zip(ks, human_mean))}); "
+        f"({', '.join(f'k={k}:{100*v:.1f}%' for k,v in zip(ks, human_mean, strict=True))}); "
         f"adding AI as an extra vote (human-priority ties) yields "
-        f"{', '.join(f'k={k}:{100*v:.1f}%' for k,v in zip(ks, plus_mean))}. "
+        f"{', '.join(f'k={k}:{100*v:.1f}%' for k,v in zip(ks, plus_mean, strict=True))}. "
         f"AI alone accuracy is {100*(ai_m['accuracy'] or 0):.1f}%. "
         f"AI behaves more like a marginal second/third reader than a full replacement for four-reader consultation."
     )

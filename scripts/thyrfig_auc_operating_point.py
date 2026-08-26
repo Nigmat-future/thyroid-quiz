@@ -308,7 +308,7 @@ def _draw_threshold_sweep(
     crossing = float(grid[int(np.argmin(np.abs(team_only - ai_only)))])
     axis.axvline(crossing, color=GREY, linewidth=0.6, linestyle=(0, (2, 2)), zorder=1)
     axis.annotate(
-        "counts equal\nat {:.2f}".format(crossing),
+        f"counts equal\nat {crossing:.2f}",
         (crossing, 730),
         textcoords="offset points",
         xytext=(4, 0),
@@ -373,7 +373,7 @@ def main() -> int:
         root / "output" / "integrated" / "figure_auc_operating_point",
     )
     for path in paths:
-        print("[ok] {}".format(path))
+        print(f"[ok] {path}")
     return 0
 
 

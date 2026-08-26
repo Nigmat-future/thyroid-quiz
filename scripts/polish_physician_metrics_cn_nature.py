@@ -345,10 +345,6 @@ def polish() -> None:
                     bottom=Side(style="thin", color=INK),
                 )
 
-    # Move AI highlight note on ranking
-    if "医生与AI合并排名_全量" in wb.sheetnames:
-        ws = wb["医生与AI合并排名_全量"]
-        # already handled via AI row styling
 
     wb.save(OUT)
     print(f"[ok] {OUT}")

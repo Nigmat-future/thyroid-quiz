@@ -298,7 +298,7 @@ def fig3_lollipop(meta: dict) -> None:
 
     fig, ax = plt.subplots(figsize=(3.5, 4.8))
     y = np.arange(len(rows))
-    for i, (disp, auc, raw) in enumerate(rows):
+    for i, (_disp, auc, raw) in enumerate(rows):
         if raw.startswith("AI_bal"):
             c = "#C44E52"
         elif raw.startswith("AI_model") or raw == "OracleBest":
@@ -333,15 +333,15 @@ def fig4_operating_points(meta: dict) -> None:
         spec = m["specificity"] or 0
         ppv = m["ppv"] or 0.2
         if n.startswith("AI_bal"):
-            c, ms, z = "#C44E52", 55, 5
+            c, z = "#C44E52", 5
         elif n.startswith("AI_model"):
-            c, ms, z = "#8C8C8C", 40, 4
+            c, z = "#8C8C8C", 4
         elif n.startswith("Ind_"):
-            c, ms, z = "#A0AEC0", 28, 2
+            c, z = "#A0AEC0", 2
         elif n == meta["stack_best"]:
-            c, ms, z = "#4C72B0", 50, 5
+            c, z = "#4C72B0", 5
         else:
-            c, ms, z = "#70A1C9", 36, 3
+            c, z = "#70A1C9", 3
         ax.scatter(spec, sens, s=30 + 120 * ppv, c=c, alpha=0.85, edgecolors="white", linewidths=0.4, zorder=z)
         ax.annotate(label(n), (spec, sens), textcoords="offset points", xytext=(3, 3), fontsize=4.8, color="#333")
     ax.set_xlabel("Specificity")

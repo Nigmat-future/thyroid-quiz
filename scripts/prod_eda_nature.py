@@ -28,15 +28,14 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from scipy import stats
 
+from app.services.attempt_metrics import AnswerMetricRow, summarize_attempt_metrics
+from app.services.fna import ANSWER_CERTAIN_BENIGN, ANSWER_CERTAIN_MALIGNANT
+from app.services.reader_identity import merge_auc_curve_users
 from app.services.stratification import (
     classify_hospital_tier,
     classify_title_tier,
     classify_years_binary,
 )
-
-from app.services.attempt_metrics import AnswerMetricRow, summarize_attempt_metrics
-from app.services.fna import ANSWER_CERTAIN_BENIGN, ANSWER_CERTAIN_MALIGNANT
-from app.services.reader_identity import merge_auc_curve_users
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / ".tmp" / "auc_curve_points.json"
@@ -398,8 +397,8 @@ def plot_strategy_panel(years_stats: list[GroupStats], title_stats: list[GroupSt
     labels = [a for a, _, _ in all_groups]
     benign_means = []
     mal_means = []
-    for _, stats, name in all_groups:
-        g = next((x for x in stats if x.name == name), None)
+    for _, group_stats, name in all_groups:
+        g = next((x for x in group_stats if x.name == name), None)
         benign_means.append((g.mean_score_benign or 0) if g else 0)
         mal_means.append((g.mean_score_malignant or 0) if g else 0)
     x = np.arange(len(labels))
@@ -462,7 +461,7 @@ def plot_composite_dashboard(
     def metric_heatmap(ax, groups, order, title):
         groups = [g for n in order for g in groups if g.name == n]
         mat = np.array([[v * 100 if v is not None and j != 1 else (v if v is not None else np.nan) for j, v in enumerate(_metric_values(g))] for g in groups])
-        im = ax.imshow(mat, aspect="auto", cmap=plt.cm.PuBu, vmin=50, vmax=95)
+        ax.imshow(mat, aspect="auto", cmap=plt.cm.PuBu, vmin=50, vmax=95)
         ax.set_xticks(range(len(METRIC_LABELS)))
         ax.set_xticklabels(METRIC_LABELS, rotation=30, ha="right", fontsize=5.5)
         ax.set_yticks(range(len(groups)))

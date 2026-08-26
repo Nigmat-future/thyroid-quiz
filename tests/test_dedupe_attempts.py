@@ -10,7 +10,7 @@ from PIL import Image
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import ROLE_ADMIN, ROLE_AUTHOR, ROLE_DOCTOR, Answer, Attempt, STATUS_SUBMITTED, User
+from app.models import ROLE_ADMIN, ROLE_AUTHOR, ROLE_DOCTOR, STATUS_SUBMITTED, Answer, Attempt, User
 from tests.conftest import register_user
 
 

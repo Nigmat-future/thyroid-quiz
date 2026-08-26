@@ -108,7 +108,12 @@ def build_tier3_reports(records) -> tuple[list, list[str]]:
 
 
 def main() -> int:
-    from scripts.pub_plot_figures import GROUP_COLORS, LABEL_EN, LABEL_EN_FULL, plot_performance_dimension
+    from scripts.pub_plot_figures import (
+        GROUP_COLORS,
+        LABEL_EN,
+        LABEL_EN_FULL,
+        plot_performance_dimension,
+    )
 
     records = load_qualified_records()
     reports, order = build_tier3_reports(records)

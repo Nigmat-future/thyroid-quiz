@@ -14,7 +14,6 @@ from scripts.consensus_ai_viz.common import (
     AI,
     MUTED,
     TABLES,
-    TEAM,
     ai_ok,
     apply_plot_style,
     doctor_ok,
@@ -25,6 +24,7 @@ from scripts.consensus_ai_viz.common import (
     write_csv,
     write_narrative,
 )
+
 
 def run() -> dict[str, Any]:
     """Waterfall of consensus-incorrect cases ordered by AI recovery."""

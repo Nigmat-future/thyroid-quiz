@@ -7,7 +7,6 @@ from pathlib import Path
 
 from scripts.nature_strength.figure4 import render_figure4_selective_collaboration
 
-
 FIELDS = (
     "strategy",
     "reader",
@@ -44,7 +43,9 @@ def _write_strategy_rows(path: Path) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
         writer.writeheader()
-        for strategy, (assisted, rescue, harm, net_gain, auc, accuracy, sensitivity, specificity, ppv, npv) in values.items():
+        for strategy, (
+            assisted, rescue, harm, net_gain, auc, accuracy, sensitivity, specificity, ppv, npv
+        ) in values.items():
             writer.writerow(
                 {
                     "strategy": strategy,

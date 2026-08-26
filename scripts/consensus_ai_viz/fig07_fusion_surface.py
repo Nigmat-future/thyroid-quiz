@@ -20,7 +20,6 @@ from scripts.consensus_ai_viz.common import (
     auc_score,
     binary_metrics,
     doctor_ok,
-    doctor_pred,
     ensure_dirs,
     load_cohort,
     save_figure,

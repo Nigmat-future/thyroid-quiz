@@ -512,7 +512,7 @@ def _draw_performance_data_table(ax, ordered: list[StratumReport]) -> None:
     table.auto_set_font_size(False)
     table.set_fontsize(5.2)
     table.scale(1.0, 1.35)
-    for (row, col), cell in table.get_celld().items():
+    for (row, _col), cell in table.get_celld().items():
         cell.set_linewidth(0.4)
         cell.set_edgecolor(PALETTE["grid"])
         if row == 0:
@@ -2182,7 +2182,7 @@ def plot_fig_s2_roc(records: list[PubRecord]) -> Path:
         ax.set_title(panel_title, loc="left", fontsize=7, pad=3, color=PALETTE["neutral_dark"])
         _panel_label(ax, letter, x=-0.12, y=1.05)
         _style_ax(ax)
-        for name, auc, n_pts, color in legend_entries:
+        for name, auc, _n_pts, color in legend_entries:
             ax.plot([], [], "-", color=color, linewidth=1.15, label=f"{label_en(name)}  {auc:.3f}")
         ax.legend(fontsize=4.8, loc="lower right", handlelength=1.2, title="AUC", title_fontsize=5)
 

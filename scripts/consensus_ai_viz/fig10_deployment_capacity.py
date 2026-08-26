@@ -16,7 +16,6 @@ from scripts.consensus_ai_viz.common import (
     MUTED,
     ROUTE_COVERAGE,
     TABLES,
-    TEAM,
     apply_low_confidence_route,
     apply_plot_style,
     ensure_dirs,

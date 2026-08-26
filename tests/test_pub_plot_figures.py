@@ -8,7 +8,11 @@ import fitz
 
 from scripts import pub_eda_ext_difficulty_time_learning as extended_figure_module
 from scripts import pub_plot_figures as figure_module
-from scripts.pub_stratified_analysis import PubRecord, StratumReport, stratum_report_from_thyropada_metrics
+from scripts.pub_stratified_analysis import (
+    PubRecord,
+    StratumReport,
+    stratum_report_from_thyropada_metrics,
+)
 
 
 def test_nature_style_uses_print_readable_font_floor() -> None:
@@ -153,7 +157,7 @@ def test_performance_years_figure_includes_pvalue_annotations(
         thyropada=_thyropada_fixture(),
         trend_p=0.003,
     )
-    text = fitz.open((tmp_path / "figure2_performance_years.pdf"))[0].get_text()
+    text = fitz.open(tmp_path / "figure2_performance_years.pdf")[0].get_text()
     assert "P_trend=0.003" in text
     assert "Summary data" not in text
     assert "ThyroPADA" in text
@@ -208,7 +212,7 @@ def test_performance_title_figure_uses_ptrend_not_pairwise(
         thyropada=_thyropada_fixture(),
         trend_p=0.041,
     )
-    page = fitz.open((tmp_path / "figure2_performance_title.pdf"))[0]
+    page = fitz.open(tmp_path / "figure2_performance_title.pdf")[0]
     text = page.get_text()
     assert "P_trend=0.041" in text
     assert "P=0.364" not in text
@@ -719,7 +723,7 @@ def test_strategy_years_figure_adds_thyropada_to_overcall_and_score_shift(
         {"执业年限": physician_reports},
         thyropada=thy,
     )
-    text = fitz.open((tmp_path / "figure3_strategy_years.pdf"))[0].get_text()
+    text = fitz.open(tmp_path / "figure3_strategy_years.pdf")[0].get_text()
     assert "ThyroPADA" in text
     assert "Response mix" in text
     assert "Overcall" in text

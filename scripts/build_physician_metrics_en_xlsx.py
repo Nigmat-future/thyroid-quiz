@@ -9,7 +9,6 @@ exposes Physician_XX / Center_XX identifiers only.
 """
 from __future__ import annotations
 
-from copy import copy
 from datetime import datetime
 from pathlib import Path
 
@@ -72,7 +71,6 @@ NAME_EN = {
     "邢风娟": "Xing Fengjuan",
     "伍": "Wu",
     "黄燕萍": "Huang Yanping",
-    "陈灵凤": "Chen Lingfeng",
     "何雪": "He Xue",
     "朱春蕾": "Zhu Chunlei",
     "李泽芬": "Li Zefen",
@@ -372,7 +370,7 @@ def style_sheet(ws, headers: list[str], data_end_row: int) -> None:
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{data_end_row}"
 
-    for col, h in enumerate(headers, start=1):
+    for col, _h in enumerate(headers, start=1):
         cell = ws.cell(1, col)
         cell.fill = HEADER_FILL
         cell.font = HEADER_FONT
@@ -669,7 +667,7 @@ def rebuild() -> None:
             style_sheet(dst, headers, data_end)
         else:
             # AI_2000 / key-value sheets
-            for c, h in enumerate(headers, start=1):
+            for c, _h in enumerate(headers, start=1):
                 cell = dst.cell(1, c)
                 cell.fill = HEADER_FILL
                 cell.font = HEADER_FONT
@@ -680,7 +678,7 @@ def rebuild() -> None:
                     cell.font = BODY_FONT
                     cell.border = THIN
                     cell.fill = ROW_ALT if r % 2 == 0 else ROW_WHITE
-            for c, h in enumerate(headers, start=1):
+            for c, _h in enumerate(headers, start=1):
                 dst.column_dimensions[get_column_letter(c)].width = 22 if c == 1 else 55
 
         # default notes if none captured from source footer

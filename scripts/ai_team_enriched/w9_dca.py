@@ -12,12 +12,12 @@ import numpy as np
 
 from scripts.ai_team_enriched.common import (
     TABLES,
+    ai_pred,
     apply_plot_style,
     doctor_pred,
     ensure_dirs,
     load_cohort,
     low_confidence_mask,
-    ai_pred,
     save_figure,
     update_manifest,
     write_csv,
@@ -50,7 +50,6 @@ def run() -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     for pt in pts:
         treat_all = np.ones(len(cohort.truths), dtype=bool)
-        treat_none = np.zeros(len(cohort.truths), dtype=bool)
         row = {
             "pt": float(pt),
             "nb_treat_all": net_benefit(cohort.truths, treat_all, float(pt)),

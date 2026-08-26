@@ -9,21 +9,20 @@ import numpy as np
 from scripts.ai_team_enriched.common import (
     EXPERT_STRATEGY,
     TABLES,
+    ai_pred,
     apply_low_confidence_route,
+    auc_score,
     binary_metrics,
+    confusion_delta,
     doctor_ok,
     doctor_pred,
-    ai_pred,
     ensure_dirs,
     load_cohort,
     read_csv_dicts,
     update_manifest,
     write_csv,
     write_narrative,
-    confusion_delta,
-    auc_score,
 )
-
 
 COST_RATIOS = (2, 5, 10)  # rho = cost_FN / cost_FP, pre-specified
 
@@ -55,7 +54,6 @@ def run() -> dict[str, Any]:
             cohort.truths, cohort.team, cohort.ai, cohort.question_ids, coverage
         )
         new_pred = doctor_pred(cohort.team).copy()
-        selected_n = m["assisted_n"]
         # rebuild pred for delta
         from scripts.ai_team_enriched.common import low_confidence_mask
 

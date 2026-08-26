@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
-
-from app.services.reader_identity import merge_auc_curve_users
 
 import matplotlib as mpl
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
+
+from app.services.reader_identity import merge_auc_curve_users
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / ".tmp" / "auc_curve_points.json"

@@ -35,7 +35,6 @@ def run() -> dict[str, Any]:
     cohort = load_cohort()
     both_wrong = ~doctor_ok(cohort.truths, cohort.team) & ~ai_ok(cohort.truths, cohort.ai)
     idx = np.flatnonzero(both_wrong)
-    strata = [refine_consensus(cohort.experts[i]) for i in idx]
     difficulties = [cohort.difficulty[i] for i in idx]
     truths = cohort.truths[idx]
 

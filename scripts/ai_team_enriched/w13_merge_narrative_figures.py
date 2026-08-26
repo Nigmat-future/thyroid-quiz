@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +11,6 @@ from scripts.ai_team_enriched.common import (
     OUT_ROOT,
     ensure_dirs,
     update_manifest,
-    write_narrative,
 )
 
 FIGURE_ORDER = (
@@ -33,10 +31,10 @@ def _merge_pdfs(paths: list[Path], out_path: Path) -> Path | None:
     if not paths:
         return None
     try:
-        from pypdf import PdfWriter, PdfReader  # type: ignore
+        from pypdf import PdfReader, PdfWriter  # type: ignore
     except ImportError:
         try:
-            from PyPDF2 import PdfWriter, PdfReader  # type: ignore
+            from PyPDF2 import PdfReader, PdfWriter  # type: ignore
         except ImportError:
             # fallback: write a simple text list as marker
             out_path.write_bytes(paths[0].read_bytes())

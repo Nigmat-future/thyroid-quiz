@@ -16,9 +16,9 @@ from PIL import Image
 from scripts.consensus_ai_viz.common import (
     AI,
     AI_LABEL,
+    TABLES,
     TEAM,
     TEAM_LABEL,
-    TABLES,
     ai_ok,
     apply_plot_style,
     doctor_ok,

@@ -13,10 +13,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from scripts.ai_team_enriched.common import (
+    AI_DOCTOR_CASE,
     EXPERT_NAMES,
     TABLES,
-    apply_plot_style,
     ai_ok,
+    apply_plot_style,
     doctor_ok,
     ensure_dirs,
     load_cohort,
@@ -25,7 +26,6 @@ from scripts.ai_team_enriched.common import (
     update_manifest,
     write_csv,
     write_narrative,
-    AI_DOCTOR_CASE,
 )
 
 

@@ -117,7 +117,7 @@ def read_doctor_sheet(path: Path) -> list[dict]:
                 break
             if not row or row[0] in (None, ""):
                 break
-        d = dict(zip(header, row))
+        d = dict(zip(header, row, strict=False))
         if d.get("姓名") and d.get("N"):
             out.append(d)
     return out

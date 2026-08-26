@@ -11,7 +11,7 @@ import csv
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -1262,12 +1262,12 @@ def build_manifest(
         entry: dict = {"key": key, "path": str(p.relative_to(ROOT)) if p.is_relative_to(ROOT) else str(p)}
         if p.exists():
             stat = p.stat()
-            entry["timestamp"] = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+            entry["timestamp"] = datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
             entry["size_bytes"] = stat.st_size
         files.append(entry)
 
     manifest = {
-        "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+        "generated_at": datetime.now(tz=UTC).isoformat(),
         "limitations": limitations or LIMITATIONS,
         "summary": summary,
         "files": files,
@@ -1279,7 +1279,7 @@ def build_manifest(
         {
             "key": "manifest",
             "path": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path),
-            "timestamp": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+            "timestamp": datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat(),
             "size_bytes": stat.st_size,
         }
     )

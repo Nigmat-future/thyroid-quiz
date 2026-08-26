@@ -24,17 +24,14 @@ from openpyxl.utils import get_column_letter
 
 from app.services.attempt_metrics import (
     AnswerMetricRow,
-    AucPoint,
     AttemptMetrics,
+    AucPoint,
     calculate_auc,
     summarize_attempt_metrics,
 )
 from app.services.fna import (
     ANSWER_CERTAIN_BENIGN,
     ANSWER_CERTAIN_MALIGNANT,
-    ANSWER_LIKELY_BENIGN,
-    ANSWER_LIKELY_MALIGNANT,
-    ANSWER_UNCERTAIN,
     is_uncertain_answer,
     predicted_binary_for,
     truth_binary_for,
