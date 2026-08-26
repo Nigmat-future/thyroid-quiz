@@ -1,0 +1,114 @@
+[
+  {
+    "username": "phy_junior",
+    "display_name": "初级医师A",
+    "attempts": [
+      {
+        "attempt_id": 1,
+        "batch_index": 0,
+        "status": "completed",
+        "points": [
+          {"question_id": 1, "truth": 0, "score": 0.0},
+          {"question_id": 2, "truth": 0, "score": 0.3},
+          {"question_id": 3, "truth": 0, "score": 0.5},
+          {"question_id": 4, "truth": 0, "score": 0.0},
+          {"question_id": 5, "truth": 0, "score": 0.3},
+          {"question_id": 6, "truth": 0, "score": 0.0},
+          {"question_id": 7, "truth": 0, "score": 0.3},
+          {"question_id": 8, "truth": 0, "score": 0.0},
+          {"question_id": 9, "truth": 1, "score": 1.0},
+          {"question_id": 10, "truth": 1, "score": 0.7},
+          {"question_id": 11, "truth": 1, "score": 0.5},
+          {"question_id": 12, "truth": 1, "score": 1.0},
+          {"question_id": 13, "truth": 1, "score": 0.7},
+          {"question_id": 14, "truth": 1, "score": 1.0},
+          {"question_id": 15, "truth": 1, "score": 0.7}
+        ]
+      }
+    ]
+  },
+  {
+    "username": "phy_mid",
+    "display_name": "中级医师B",
+    "attempts": [
+      {
+        "attempt_id": 1,
+        "batch_index": 0,
+        "status": "completed",
+        "points": [
+          {"question_id": 1, "truth": 0, "score": 0.0},
+          {"question_id": 2, "truth": 0, "score": 0.3},
+          {"question_id": 3, "truth": 0, "score": 0.0},
+          {"question_id": 4, "truth": 0, "score": 0.3},
+          {"question_id": 5, "truth": 0, "score": 0.0},
+          {"question_id": 6, "truth": 0, "score": 0.3},
+          {"question_id": 7, "truth": 0, "score": 0.0},
+          {"question_id": 8, "truth": 0, "score": 0.3},
+          {"question_id": 9, "truth": 1, "score": 1.0},
+          {"question_id": 10, "truth": 1, "score": 0.7},
+          {"question_id": 11, "truth": 1, "score": 1.0},
+          {"question_id": 12, "truth": 1, "score": 0.7},
+          {"question_id": 13, "truth": 1, "score": 1.0},
+          {"question_id": 14, "truth": 1, "score": 0.7},
+          {"question_id": 15, "truth": 1, "score": 1.0}
+        ]
+      }
+    ]
+  },
+  {
+    "username": "phy_senior",
+    "display_name": "高级医师C",
+    "attempts": [
+      {
+        "attempt_id": 1,
+        "batch_index": 0,
+        "status": "completed",
+        "points": [
+          {"question_id": 1, "truth": 0, "score": 0.0},
+          {"question_id": 2, "truth": 0, "score": 0.3},
+          {"question_id": 3, "truth": 0, "score": 0.0},
+          {"question_id": 4, "truth": 0, "score": 0.3},
+          {"question_id": 5, "truth": 0, "score": 0.0},
+          {"question_id": 6, "truth": 0, "score": 0.3},
+          {"question_id": 7, "truth": 0, "score": 0.0},
+          {"question_id": 8, "truth": 0, "score": 0.3},
+          {"question_id": 9, "truth": 1, "score": 1.0},
+          {"question_id": 10, "truth": 1, "score": 0.7},
+          {"question_id": 11, "truth": 1, "score": 1.0},
+          {"question_id": 12, "truth": 1, "score": 0.7},
+          {"question_id": 13, "truth": 1, "score": 1.0},
+          {"question_id": 14, "truth": 1, "score": 0.7},
+          {"question_id": 15, "truth": 1, "score": 1.0}
+        ]
+      }
+    ]
+  },
+  {
+    "username": "phy_grad",
+    "display_name": "研究生D",
+    "attempts": [
+      {
+        "attempt_id": 1,
+        "batch_index": 0,
+        "status": "completed",
+        "points": [
+          {"question_id": 1, "truth": 0, "score": 0.0},
+          {"question_id": 2, "truth": 0, "score": 0.3},
+          {"question_id": 3, "truth": 0, "score": 0.5},
+          {"question_id": 4, "truth": 0, "score": 0.0},
+          {"question_id": 5, "truth": 0, "score": 0.3},
+          {"question_id": 6, "truth": 0, "score": 0.0},
+          {"question_id": 7, "truth": 0, "score": 0.3},
+          {"question_id": 8, "truth": 0, "score": 0.0},
+          {"question_id": 9, "truth": 1, "score": 1.0},
+          {"question_id": 10, "truth": 1, "score": 0.7},
+          {"question_id": 11, "truth": 1, "score": 0.5},
+          {"question_id": 12, "truth": 1, "score": 1.0},
+          {"question_id": 13, "truth": 1, "score": 0.7},
+          {"question_id": 14, "truth": 1, "score": 1.0},
+          {"question_id": 15, "truth": 1, "score": 0.7}
+        ]
+      }
+    ]
+  }
+]

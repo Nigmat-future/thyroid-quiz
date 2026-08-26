@@ -1,0 +1,34 @@
+[
+  {
+    "username": "phy_junior",
+    "display_name": "初级医师A",
+    "license_years": 5,
+    "physician_title": "住院医师",
+    "career_stage": "practitioner",
+    "work_hospital": "吉安市中心人民医院"
+  },
+  {
+    "username": "phy_mid",
+    "display_name": "中级医师B",
+    "license_years": 12,
+    "physician_title": "主治医师",
+    "career_stage": "practitioner",
+    "work_hospital": "桂林医科大学第一附属医院"
+  },
+  {
+    "username": "phy_senior",
+    "display_name": "高级医师C",
+    "license_years": 15,
+    "physician_title": "副主任医师",
+    "career_stage": "practitioner",
+    "work_hospital": "余江区人民医院"
+  },
+  {
+    "username": "phy_grad",
+    "display_name": "研究生D",
+    "license_years": 0,
+    "physician_title": "无",
+    "career_stage": "graduate",
+    "work_hospital": "南昌"
+  }
+]
