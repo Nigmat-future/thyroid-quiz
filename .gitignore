@@ -39,3 +39,17 @@ logs/
 # 构建产物
 dist/
 build/
+
+# 本地分析与工具产物
+.tmp/
+output/
+artifacts/
+terminals/
+mcps/
+Git/
+.omo/
+.superpowers/
+node_modules/
+
+# 根目录临时导出
+upload_failures_*.csv
