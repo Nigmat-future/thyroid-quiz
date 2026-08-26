@@ -22,6 +22,8 @@ from app.models import (
 from app.schemas_admin import (
     AdminAttemptDedupeRequest,
     AdminAttemptDedupeResult,
+    AdminAttemptReopenRequest,
+    AdminAttemptReopenResult,
     AdminAttemptDetail,
     AdminAttemptDetailRow,
     AdminAttemptDetailTask,
@@ -33,6 +35,7 @@ from app.schemas_admin import (
     AttemptSummary,
 )
 from app.services.dedupe_attempts import dedupe_submitted_attempts
+from app.services.reopen_attempts import reopen_partial_attempts
 from app.services.admin_user_metrics import summarize_attempt_groups
 from app.services.attempt_metrics import (
     AnswerMetricRow,
@@ -349,6 +352,40 @@ def dedupe_duplicate_attempts(
         ],
     )
 
+
+@admin_attempts_router.post(
+    "/attempts/reopen-partial",
+    response_model=AdminAttemptReopenResult,
+)
+def reopen_partial_submitted_attempts(
+    payload: AdminAttemptReopenRequest,
+    db: Session = Depends(get_db),
+) -> AdminAttemptReopenResult:
+    actions, reopened_count = reopen_partial_attempts(
+        db,
+        usernames=payload.usernames,
+        attempt_ids=payload.attempt_ids,
+        task_code=payload.task_code,
+        dry_run=payload.dry_run,
+    )
+    return AdminAttemptReopenResult(
+        dry_run=payload.dry_run,
+        matched_attempts=len(actions),
+        reopened_attempts=reopened_count,
+        actions=[
+            {
+                "attempt_id": action.attempt_id,
+                "username": action.username,
+                "display_name": action.display_name,
+                "task_code": action.task_code,
+                "batch_index": action.batch_index,
+                "answered": action.answered,
+                "total": action.total,
+                "unanswered": action.unanswered,
+            }
+            for action in actions
+        ],
+    )
 
 
 @admin_attempts_router.get("/exports/attempts.csv")

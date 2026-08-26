@@ -78,6 +78,21 @@ class UserLogin(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class PasswordResetRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32)
+    display_name: str = Field(min_length=1, max_length=128)
+    work_hospital: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=6, max_length=128)
+
+    @field_validator("username", "display_name", "work_hospital")
+    @classmethod
+    def _strip_reset_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("不可为空")
+        return cleaned
+
+
 class UserPublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -282,6 +297,18 @@ class AnswerInput(BaseModel):
         return value
 
 
+class BulkAnswerItem(AnswerInput):
+    question_id: int = Field(ge=1)
+
+
+class BulkAnswersInput(BaseModel):
+    answers: list[BulkAnswerItem] = Field(default_factory=list, max_length=500)
+
+
+class HospitalList(BaseModel):
+    hospitals: list[str]
+
+
 class AnswerSnapshot(BaseModel):
     """attempt 详情里的单题答案。"""
 
@@ -292,6 +319,10 @@ class AnswerSnapshot(BaseModel):
     review_flag: bool = False
     time_spent_seconds: int = 0
     updated_at: datetime
+
+
+class BulkAnswersResult(BaseModel):
+    answers: list[AnswerSnapshot]
 
 
 class AttemptInProgress(BaseModel):

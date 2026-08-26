@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -18,7 +16,6 @@ from app.models import (
     SUBMIT_OUTCOME_ALREADY_SUBMITTED,
     SUBMIT_OUTCOME_API_INCOMPLETE,
     SUBMIT_OUTCOME_API_SUCCESS,
-    Answer,
     Attempt,
     Question,
     Task,
@@ -33,7 +30,10 @@ from app.schemas import (
     AttemptResult,
     AttemptSubmitEventCreate,
     AttemptSubmitEventCreated,
+    BulkAnswersInput,
+    BulkAnswersResult,
 )
+from app.services.answers import to_snapshot, upsert_many_answers, upsert_one_answer
 from app.services.attempt_views import (
     build_attempt_history_items,
     build_in_progress_view,
@@ -141,6 +141,20 @@ def get_attempt(
     return build_in_progress_view(db, a, task)
 
 
+@attempts_router.put("/{attempt_id}/answers", response_model=BulkAnswersResult)
+def upsert_answers_bulk(
+    attempt_id: int,
+    payload: BulkAnswersInput,
+    user: User = Depends(require_profile_complete),
+    db: Session = Depends(get_db),
+) -> BulkAnswersResult:
+    attempt = _own_attempt_or_404(db, attempt_id, user)
+    if attempt.status != STATUS_IN_PROGRESS:
+        raise HTTPException(status.HTTP_409_CONFLICT, "该答题已提交，无法再修改")
+    saved = upsert_many_answers(db, attempt=attempt, items=payload.answers)
+    return BulkAnswersResult(answers=[to_snapshot(answer) for answer in saved])
+
+
 @attempts_router.put("/{attempt_id}/answers/{question_id}", response_model=AnswerSnapshot)
 def upsert_answer(
     attempt_id: int,
@@ -152,61 +166,10 @@ def upsert_answer(
     attempt = _own_attempt_or_404(db, attempt_id, user)
     if attempt.status != STATUS_IN_PROGRESS:
         raise HTTPException(status.HTTP_409_CONFLICT, "该答题已提交，无法再修改")
-
-    question = db.get(Question, question_id)
-    if (
-        question is None
-        or question.is_deleted
-        or question.task_id != attempt.task_id
-        or question.batch_index != attempt.batch_index
-    ):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "题目不存在")
-
-    # 校验答案在 task.answer_options 中（允许空字符串表示未答）
-    if payload.answer_text:
-        task = db.get(Task, attempt.task_id)
-        if payload.answer_text not in set(task.answer_options):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "答案不在选项列表里")
-
-    existing = db.scalar(
-        select(Answer).where(Answer.attempt_id == attempt.id, Answer.question_id == question.id)
+    saved = upsert_one_answer(
+        db, attempt=attempt, question_id=question_id, payload=payload
     )
-    now = datetime.utcnow()
-    if existing is None:
-        existing = Answer(
-            attempt_id=attempt.id,
-            question_id=question.id,
-            answer_text=payload.answer_text,
-            note=payload.note,
-            image_feedback=payload.image_feedback,
-            review_flag=1 if payload.review_flag else 0,
-            time_spent_seconds=payload.time_spent_seconds,
-            updated_at=now,
-        )
-        db.add(existing)
-    else:
-        existing.answer_text = payload.answer_text
-        existing.note = payload.note
-        existing.image_feedback = payload.image_feedback
-        existing.review_flag = 1 if payload.review_flag else 0
-        existing.time_spent_seconds = max(
-            existing.time_spent_seconds or 0,
-            payload.time_spent_seconds,
-        )
-        existing.updated_at = now
-
-    attempt.updated_at = now
-    db.commit()
-    db.refresh(existing)
-    return AnswerSnapshot(
-        question_id=existing.question_id,
-        answer_text=existing.answer_text,
-        note=existing.note,
-        image_feedback=existing.image_feedback or "",
-        review_flag=bool(existing.review_flag),
-        time_spent_seconds=existing.time_spent_seconds,
-        updated_at=existing.updated_at,
-    )
+    return to_snapshot(saved)
 
 
 @attempts_router.post(

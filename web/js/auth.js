@@ -1,6 +1,7 @@
 // 登录页 + 注册页共用的脚本。靠 DOM 上的表单 id 区分行为。
 import { apiPost } from "./api.js";
 import { bindCareerStageField, readCareerFields } from "./career.js";
+import { bindHospitalSuggest } from "./hospitals.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -74,6 +75,7 @@ function bindLogin() {
 function bindRegister() {
   const form = $("register-form");
   if (!form) return;
+  bindHospitalSuggest("work_hospital");
   bindCareerStageField({
     stageId: "career_stage",
     otherWrapId: "career-other-wrap",
@@ -116,5 +118,53 @@ function bindRegister() {
   });
 }
 
+function bindForgot() {
+  const form = $("forgot-form");
+  if (!form) return;
+  bindHospitalSuggest("work_hospital");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFeedback("");
+    const username = $("username").value.trim();
+    const display_name = $("display_name").value.trim();
+    const work_hospital = $("work_hospital").value.trim();
+    const password = $("password").value;
+    const password2 = $("password2").value;
+
+    if (!username || !display_name || !work_hospital) {
+      showFeedback("请填写用户名、真名和工作医院");
+      return;
+    }
+    if (!/^[A-Za-z0-9_]{3,32}$/.test(username)) {
+      showFeedback("用户名仅允许 3-32 位字母数字下划线");
+      return;
+    }
+    if (password !== password2) {
+      showFeedback("两次输入的密码不一致");
+      return;
+    }
+    if (password.length < 6) {
+      showFeedback("新密码至少 6 位");
+      return;
+    }
+
+    disable(form, true);
+    try {
+      await apiPost("/api/auth/password-reset", {
+        username,
+        display_name,
+        work_hospital,
+        new_password: password,
+      });
+      showFeedback("密码已更新，正在进入工作台…", "success");
+      window.location.href = "/";
+    } catch (err) {
+      showFeedback(err.message || "重置失败");
+      disable(form, false);
+    }
+  });
+}
+
 bindLogin();
 bindRegister();
+bindForgot();

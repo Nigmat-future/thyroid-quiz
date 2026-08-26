@@ -192,12 +192,26 @@ def list_task_batches(
     out = []
     for batch_index, total in batch_rows:
         attempt = attempt_by_batch.get(int(batch_index or 0))
+        answered = 0
+        if attempt is not None:
+            answered = int(
+                db.scalar(
+                    select(func.count(Answer.id)).where(
+                        Answer.attempt_id == attempt.id,
+                        Answer.answer_text != "",
+                    )
+                )
+                or 0
+            )
+        total_count = int(total or 0)
         out.append(
             {
                 "batch_index": int(batch_index or 0),
                 "batch_label": f"第 {int(batch_index or 0) + 1} 批",
                 "batch_total": total_batches,
-                "total": int(total or 0),
+                "total": total_count,
+                "answered": answered,
+                "progress_percent": round(answered * 100 / total_count) if total_count else 0,
                 "status": attempt.status if attempt else "not_started",
                 "attempt_id": attempt.id if attempt else None,
                 "started_at": attempt.started_at if attempt else None,

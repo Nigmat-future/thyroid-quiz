@@ -120,6 +120,30 @@ class AdminAttemptDedupeRequest(BaseModel):
     dry_run: bool = True
 
 
+class AdminAttemptReopenAction(BaseModel):
+    attempt_id: int
+    username: str
+    display_name: str | None = None
+    task_code: str
+    batch_index: int
+    answered: int
+    total: int
+    unanswered: int
+
+
+class AdminAttemptReopenResult(BaseModel):
+    dry_run: bool
+    matched_attempts: int
+    reopened_attempts: int
+    actions: list[AdminAttemptReopenAction]
+
+
+class AdminAttemptReopenRequest(BaseModel):
+    usernames: list[str] | None = None
+    attempt_ids: list[int] | None = None
+    task_code: str | None = "fna_binary_5class"
+    dry_run: bool = True
+
 
 class AdminAttemptDetailUser(BaseModel):
     id: int

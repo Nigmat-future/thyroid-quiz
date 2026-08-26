@@ -125,6 +125,8 @@ def test_admin_attempts_include_auc_and_detail_metrics(client: TestClient) -> No
         "npv": 1.0,
         "sensitivity": 1.0,
         "specificity": 1.0,
+        "feedback_unclear": 0,
+        "feedback_incorrect": 0,
     }
     assert len(detail["rows"]) == 4
     assert {row["truth_binary"] for row in detail["rows"]} == {0, 1}
@@ -247,3 +249,68 @@ def test_admin_attempt_user_summaries_follow_filters(client: TestClient) -> None
     assert in_progress_user["in_progress_answered"] == 1
     assert in_progress_user["accuracy"] == 1.0
     assert in_progress_user["auc"] is None
+
+
+def test_admin_attempts_include_image_feedback_counts(client: TestClient) -> None:
+    author = TestClient(client.app)
+    _make_user(author, "author3", ROLE_AUTHOR)
+    _login(author, "author3")
+    author.post(
+        "/api/tasks",
+        json={
+            "code": "feedback_task",
+            "name": "Feedback",
+            "answer_options": ["良性", "恶性"],
+            "is_published": True,
+        },
+    )
+    upload_response = author.post(
+        "/api/tasks/feedback_task/questions/upload",
+        data={"ground_truths": json.dumps(["良性", "恶性", "良性"])},
+        files=[
+            ("files", ("a.png", _png(41), "image/png")),
+            ("files", ("b.png", _png(42), "image/png")),
+            ("files", ("c.png", _png(43), "image/png")),
+        ],
+    )
+    assert upload_response.status_code == 201, upload_response.text
+
+    doctor = TestClient(client.app)
+    _make_user(doctor, "doctor_fb")
+    _login(doctor, "doctor_fb")
+    attempt = doctor.post("/api/attempts", json={"task_code": "feedback_task"}).json()
+    questions = attempt["questions"]
+    doctor.put(
+        f"/api/attempts/{attempt['id']}/answers/{questions[0]['id']}",
+        json={"answer_text": "良性", "image_feedback": "unclear"},
+    )
+    doctor.put(
+        f"/api/attempts/{attempt['id']}/answers/{questions[1]['id']}",
+        json={"answer_text": "恶性", "image_feedback": "incorrect"},
+    )
+    doctor.put(
+        f"/api/attempts/{attempt['id']}/answers/{questions[2]['id']}",
+        json={"answer_text": "良性"},
+    )
+
+    admin = TestClient(client.app)
+    _make_user(admin, "root_fb", ROLE_ADMIN)
+    _login(admin, "root_fb")
+
+    list_response = admin.get("/api/admin/attempts?task_code=feedback_task")
+    assert list_response.status_code == 200, list_response.text
+    [summary] = list_response.json()
+    assert summary["feedback_unclear"] == 1
+    assert summary["feedback_incorrect"] == 1
+
+    detail_response = admin.get(f"/api/admin/attempts/{attempt['id']}")
+    assert detail_response.status_code == 200, detail_response.text
+    detail = detail_response.json()
+    assert detail["metrics"]["feedback_unclear"] == 1
+    assert detail["metrics"]["feedback_incorrect"] == 1
+    feedback_by_question = {
+        row["question_id"]: row["image_feedback"] for row in detail["rows"]
+    }
+    assert feedback_by_question[questions[0]["id"]] == "unclear"
+    assert feedback_by_question[questions[1]["id"]] == "incorrect"
+    assert feedback_by_question[questions[2]["id"]] == ""

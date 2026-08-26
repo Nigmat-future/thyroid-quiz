@@ -72,6 +72,9 @@ def create_app() -> FastAPI:
     app.add_api_route(
         "/register", _page("register.html"), include_in_schema=False, methods=["GET"]
     )
+    app.add_api_route(
+        "/forgot", _page("forgot.html"), include_in_schema=False, methods=["GET"]
+    )
     app.add_api_route("/author", _page("author.html"), include_in_schema=False, methods=["GET"])
     app.add_api_route(
         "/author/tasks/{code}",

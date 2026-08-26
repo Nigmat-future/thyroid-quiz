@@ -342,3 +342,73 @@ def test_other_user_cannot_access_attempt(client: TestClient) -> None:
     _login(other, "doc2")
     r = other.get(f"/api/attempts/{a['id']}")
     assert r.status_code == 403
+
+
+def test_bulk_save_answers_and_caps_time(client: TestClient) -> None:
+    author = TestClient(client.app)
+    _make_user(author, "auth1", ROLE_AUTHOR)
+    _login(author, "auth1")
+    _seed_task(author, code="t1", n_q=2)
+
+    _make_user(client, "doc1", ROLE_DOCTOR)
+    _login(client, "doc1")
+    attempt = client.post("/api/attempts", json={"task_code": "t1"}).json()
+    q1, q2 = attempt["questions"][0]["id"], attempt["questions"][1]["id"]
+
+    r = client.put(
+        f"/api/attempts/{attempt['id']}/answers",
+        json={
+            "answers": [
+                {
+                    "question_id": q1,
+                    "answer_text": "良性",
+                    "note": "批量1",
+                    "review_flag": True,
+                    "time_spent_seconds": 9000,
+                },
+                {
+                    "question_id": q2,
+                    "answer_text": "恶性",
+                    "image_feedback": "unclear",
+                    "time_spent_seconds": 4,
+                },
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    saved = {row["question_id"]: row for row in r.json()["answers"]}
+    assert saved[q1]["answer_text"] == "良性"
+    assert saved[q1]["note"] == "批量1"
+    assert saved[q1]["review_flag"] is True
+    assert saved[q1]["time_spent_seconds"] == 1800
+    assert saved[q2]["image_feedback"] == "unclear"
+    assert saved[q2]["time_spent_seconds"] == 4
+
+    r = client.put(
+        f"/api/attempts/{attempt['id']}/answers",
+        json={"answers": [{"question_id": 999999, "answer_text": "良性"}]},
+    )
+    assert r.status_code == 404
+
+
+def test_bulk_save_rejected_after_submit(client: TestClient) -> None:
+    author = TestClient(client.app)
+    _make_user(author, "auth1", ROLE_AUTHOR)
+    _login(author, "auth1")
+    _seed_task(author, code="t1", n_q=1)
+
+    _make_user(client, "doc1", ROLE_DOCTOR)
+    _login(client, "doc1")
+    attempt = client.post("/api/attempts", json={"task_code": "t1"}).json()
+    qid = attempt["questions"][0]["id"]
+    client.put(
+        f"/api/attempts/{attempt['id']}/answers/{qid}",
+        json={"answer_text": "良性"},
+    )
+    assert client.post(f"/api/attempts/{attempt['id']}/submit").status_code == 200
+
+    r = client.put(
+        f"/api/attempts/{attempt['id']}/answers",
+        json={"answers": [{"question_id": qid, "answer_text": "恶性"}]},
+    )
+    assert r.status_code == 409

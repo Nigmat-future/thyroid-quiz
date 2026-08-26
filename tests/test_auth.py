@@ -93,6 +93,22 @@ def test_register_duplicate_race_returns_409(client: TestClient) -> None:
     assert resp.status_code == 409, resp.text
 
 
+def test_hospital_list_is_public_and_deduped(client: TestClient) -> None:
+    first = _register(client, username="doc_a", work_hospital=" 北京协和医院 ")
+    assert first.status_code == 201
+    other = TestClient(client.app)
+    second = _register(other, username="doc_b", work_hospital="北京协和医院")
+    third = _register(other, username="doc_c", work_hospital="复旦大学附属中山医院")
+    assert second.status_code == 201
+    assert third.status_code == 201
+
+    anonymous = TestClient(client.app)
+    r = anonymous.get("/api/auth/hospitals")
+    assert r.status_code == 200, r.text
+    hospitals = r.json()["hospitals"]
+    assert hospitals == ["北京协和医院", "复旦大学附属中山医院"]
+
+
 def test_register_invalid_username(client: TestClient) -> None:
     # 太短
     assert _register(client, username="ab").status_code == 422
@@ -150,6 +166,137 @@ def test_login_logout_flow(client: TestClient) -> None:
     assert ok.json()["username"] == "bob"
     # 登录后 /api/me 200
     assert client.get("/api/me").status_code == 200
+
+
+def test_doctor_can_reset_password_with_identity(client: TestClient) -> None:
+    from app.services.password_reset import clear_all_reset_failures
+
+    clear_all_reset_failures()
+    _register(client, username="docreset", password="oldpass1", display="李医生")
+    client.post("/api/auth/logout")
+
+    other = TestClient(client.app)
+    r = other.post(
+        "/api/auth/password-reset",
+        json={
+            "username": "docreset",
+            "display_name": " 李医生 ",
+            "work_hospital": "测试医院",
+            "new_password": "newpass1",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["username"] == "docreset"
+    assert other.get("/api/me").status_code == 200
+
+    stale = TestClient(client.app)
+    assert stale.post(
+        "/api/auth/login", json={"username": "docreset", "password": "oldpass1"}
+    ).status_code == 401
+    assert stale.post(
+        "/api/auth/login", json={"username": "docreset", "password": "newpass1"}
+    ).status_code == 200
+
+
+def test_password_reset_rejects_mismatched_identity(client: TestClient) -> None:
+    from app.services.password_reset import RESET_MISMATCH, clear_all_reset_failures
+
+    clear_all_reset_failures()
+    _register(client, username="docnomatch", password="secret123")
+    client.post("/api/auth/logout")
+
+    other = TestClient(client.app)
+    r = other.post(
+        "/api/auth/password-reset",
+        json={
+            "username": "docnomatch",
+            "display_name": "别人",
+            "work_hospital": "测试医院",
+            "new_password": "newpass1",
+        },
+    )
+    assert r.status_code == 401
+    assert r.json()["detail"] == RESET_MISMATCH
+    assert other.post(
+        "/api/auth/login", json={"username": "docnomatch", "password": "secret123"}
+    ).status_code == 200
+
+
+def test_password_reset_blocks_admin_and_disabled_users(client: TestClient) -> None:
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import ROLE_ADMIN, User
+    from app.services.password_reset import RESET_ADMIN_BLOCKED, clear_all_reset_failures
+
+    clear_all_reset_failures()
+    _register(client, username="adminreset", password="secret123", display="管老师")
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == "adminreset"))
+        user.role = ROLE_ADMIN
+        db.commit()
+    client.post("/api/auth/logout")
+
+    other = TestClient(client.app)
+    r = other.post(
+        "/api/auth/password-reset",
+        json={
+            "username": "adminreset",
+            "display_name": "管老师",
+            "work_hospital": "测试医院",
+            "new_password": "newpass1",
+        },
+    )
+    assert r.status_code == 400
+    assert r.json()["detail"] == RESET_ADMIN_BLOCKED
+
+    _register(other, username="disabledoc", password="secret123", display="停用医生")
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == "disabledoc"))
+        user.is_active = 0
+        db.commit()
+    other.post("/api/auth/logout")
+    r = other.post(
+        "/api/auth/password-reset",
+        json={
+            "username": "disabledoc",
+            "display_name": "停用医生",
+            "work_hospital": "测试医院",
+            "new_password": "newpass1",
+        },
+    )
+    assert r.status_code == 403
+
+
+def test_password_reset_rate_limited_after_repeated_failures(client: TestClient) -> None:
+    from app.services.password_reset import (
+        MAX_FAILURES,
+        RESET_RATE_LIMIT,
+        clear_all_reset_failures,
+    )
+
+    clear_all_reset_failures()
+    _register(client, username="ratelimit", password="secret123")
+    client.post("/api/auth/logout")
+    other = TestClient(client.app)
+    payload = {
+        "username": "ratelimit",
+        "display_name": "错误名",
+        "work_hospital": "测试医院",
+        "new_password": "newpass1",
+    }
+    for _ in range(MAX_FAILURES):
+        assert other.post("/api/auth/password-reset", json=payload).status_code == 401
+    r = other.post("/api/auth/password-reset", json=payload)
+    assert r.status_code == 429
+    assert r.json()["detail"] == RESET_RATE_LIMIT
+
+
+def test_forgot_page_is_served(client: TestClient) -> None:
+    r = client.get("/forgot")
+    assert r.status_code == 200
+    assert "重置密码" in r.text
+    assert "forgot-form" in r.text
 
 
 def test_unknown_user_login_returns_401(client: TestClient) -> None:

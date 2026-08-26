@@ -218,6 +218,8 @@ def test_doctor_can_list_task_batches_with_attempt_status(client: TestClient) ->
         (0, 1, "not_started"),
         (1, 2, "not_started"),
     ]
+    assert all(b["answered"] == 0 for b in batches)
+    assert all(b["progress_percent"] == 0 for b in batches)
 
     attempt = doctor.post("/api/attempts", json={"task_code": "batched", "batch_index": 1})
     assert attempt.status_code == 201, attempt.text
@@ -225,6 +227,18 @@ def test_doctor_can_list_task_batches_with_attempt_status(client: TestClient) ->
     batches = r.json()
     assert batches[1]["status"] == "in_progress"
     assert batches[1]["attempt_id"] == attempt.json()["id"]
+    assert batches[1]["answered"] == 0
+    assert batches[1]["progress_percent"] == 0
+
+    question_id = attempt.json()["questions"][0]["id"]
+    saved = doctor.put(
+        f"/api/attempts/{attempt.json()['id']}/answers/{question_id}",
+        json={"answer_text": "恶性"},
+    )
+    assert saved.status_code == 200, saved.text
+    batches = doctor.get("/api/tasks/batched/batches").json()
+    assert batches[1]["answered"] == 1
+    assert batches[1]["progress_percent"] == 50
 
 
 def test_upload_invalid_ground_truth_rejected(client: TestClient) -> None:

@@ -11,7 +11,7 @@ from PIL import Image
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import ROLE_ADMIN, ROLE_AUTHOR, ROLE_DOCTOR, User
+from app.models import ROLE_ADMIN, ROLE_AUTHOR, ROLE_DOCTOR, STATUS_SUBMITTED, Attempt, User
 from tests.conftest import register_user
 
 
@@ -191,6 +191,83 @@ def test_admin_attempt_detail(client: TestClient) -> None:
     assert d["rows"][1]["is_correct"] is False
 
 
+def test_admin_can_reopen_partial_submitted_attempt(client: TestClient) -> None:
+    author = TestClient(client.app)
+    _make_user(author, "auth1", ROLE_AUTHOR)
+    _login(author, "auth1")
+    doctor = TestClient(client.app)
+    _make_user(doctor, "doc1", ROLE_DOCTOR)
+    _login(doctor, "doc1")
+
+    author.post(
+        "/api/tasks",
+        json={
+            "code": "reopen_tt",
+            "name": "Reopen",
+            "answer_options": ["良性", "恶性"],
+            "is_published": True,
+        },
+    )
+    files = [
+        ("files", ("a.png", _png(1), "image/png")),
+        ("files", ("b.png", _png(2), "image/png")),
+    ]
+    author.post(
+        "/api/tasks/reopen_tt/questions/upload",
+        data={"ground_truths": json.dumps(["良性", "恶性"])},
+        files=files,
+    )
+    attempt = doctor.post("/api/attempts", json={"task_code": "reopen_tt"}).json()
+    question_id = attempt["questions"][0]["id"]
+    doctor.put(
+        f"/api/attempts/{attempt['id']}/answers/{question_id}",
+        json={"answer_text": "良性"},
+    )
+
+    with SessionLocal() as db:
+        row = db.get(Attempt, attempt["id"])
+        row.status = STATUS_SUBMITTED
+        row.submitted_at = row.updated_at
+        row.total = 2
+        row.correct = 1
+        row.score = 0.5
+        db.commit()
+
+    admin = TestClient(client.app)
+    _make_user(admin, "root", ROLE_ADMIN)
+    _login(admin, "root")
+
+    dry = admin.post(
+        "/api/admin/attempts/reopen-partial",
+        json={"usernames": ["doc1"], "task_code": "reopen_tt", "dry_run": True},
+    )
+    assert dry.status_code == 200, dry.text
+    payload = dry.json()
+    assert payload["matched_attempts"] == 1
+    assert payload["reopened_attempts"] == 0
+    assert payload["actions"][0]["unanswered"] == 1
+
+    applied = admin.post(
+        "/api/admin/attempts/reopen-partial",
+        json={"usernames": ["doc1"], "task_code": "reopen_tt", "dry_run": False},
+    )
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["reopened_attempts"] == 1
+
+    resumed = doctor.get(f"/api/attempts/{attempt['id']}")
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["status"] == "in_progress"
+
+    missing_id = attempt["questions"][1]["id"]
+    doctor.put(
+        f"/api/attempts/{attempt['id']}/answers/{missing_id}",
+        json={"answer_text": "恶性"},
+    )
+    submit = doctor.post(f"/api/attempts/{attempt['id']}/submit")
+    assert submit.status_code == 200, submit.text
+    assert submit.json()["answered"] == 2
+
+
 def test_csv_attempts_export(client: TestClient) -> None:
     author = TestClient(client.app)
     _make_user(author, "auth1", ROLE_AUTHOR)
@@ -230,20 +307,81 @@ def test_csv_answers_export(client: TestClient) -> None:
     assert r.status_code == 200
     body = r.content.decode("utf-8-sig")
     lines = [line for line in body.splitlines() if line]
-    assert lines[0].startswith("attempt_id,username,display_name")
+    assert lines[0].startswith("attempt_id,attempt_status,username")
     rows = list(csv.DictReader(io.StringIO(body)))
     assert {
+        "attempt_status",
         "batch_index",
         "batch_position",
         "review_flag",
         "time_spent_seconds",
+        "answer_updated_at",
     }.issubset(rows[0].keys())
     assert any(
         row["answer_text"] == "良性"
         and row["review_flag"] == "1"
         and row["time_spent_seconds"] == "12"
+        and row["answer_updated_at"]
         for row in rows
     )
     # 应该有 2 条答题记录
     data_lines = [line for line in lines[1:] if "良性" in line or "恶性" in line]
     assert len(data_lines) == 2
+    assert all(row["attempt_status"] == "submitted" for row in rows)
+
+
+def test_csv_attempts_include_research_collection_fields(client: TestClient) -> None:
+    author = TestClient(client.app)
+    _make_user(author, "auth1", ROLE_AUTHOR)
+    _login(author, "auth1")
+    doctor = TestClient(client.app)
+    _make_user(doctor, "doc1", ROLE_DOCTOR)
+    _login(doctor, "doc1")
+    _seed_attempt(author, doctor, task_code="tt")
+
+    admin = TestClient(client.app)
+    _make_user(admin, "root", ROLE_ADMIN)
+    _login(admin, "root")
+    body = admin.get("/api/admin/exports/attempts.csv").content.decode("utf-8-sig")
+    rows = list(csv.DictReader(io.StringIO(body)))
+    assert {
+        "answered",
+        "review_count",
+        "feedback_unclear",
+        "feedback_incorrect",
+        "total_time_seconds",
+    }.issubset(rows[0].keys())
+    row = next(item for item in rows if item["username"] == "doc1")
+    assert row["answered"] == "2"
+    assert row["review_count"] == "1"
+    assert row["total_time_seconds"] == "12"
+
+
+def test_csv_answers_include_in_progress_attempts(client: TestClient) -> None:
+    author = TestClient(client.app)
+    _make_user(author, "auth1", ROLE_AUTHOR)
+    _login(author, "auth1")
+    author.post("/api/tasks", json={
+        "code": "open", "name": "T", "answer_options": ["良性", "恶性"], "is_published": True
+    })
+    files = [("files", ("a.png", _png(1), "image/png"))]
+    author.post(
+        "/api/tasks/open/questions/upload",
+        data={"ground_truths": json.dumps(["良性"])},
+        files=files,
+    )
+    doctor = TestClient(client.app)
+    _make_user(doctor, "doc1", ROLE_DOCTOR)
+    _login(doctor, "doc1")
+    attempt = doctor.post("/api/attempts", json={"task_code": "open"}).json()
+    doctor.put(
+        f"/api/attempts/{attempt['id']}/answers/{attempt['questions'][0]['id']}",
+        json={"answer_text": "良性"},
+    )
+
+    admin = TestClient(client.app)
+    _make_user(admin, "root", ROLE_ADMIN)
+    _login(admin, "root")
+    body = admin.get("/api/admin/exports/answers.csv").content.decode("utf-8-sig")
+    rows = list(csv.DictReader(io.StringIO(body)))
+    assert any(row["attempt_status"] == "in_progress" and row["username"] == "doc1" for row in rows)
