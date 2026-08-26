@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.types import Scope
 
 from app.config import PROJECT_ROOT, settings
 from app.routers.admin import admin_router
@@ -16,6 +18,22 @@ from app.routers.auth import auth_router, me_router
 from app.routers.tasks import questions_router, storage_router, tasks_router
 
 WEB_ROOT: Path = PROJECT_ROOT / "web"
+HTML_CACHE_CONTROL: Final = (
+    "public, max-age=0, s-maxage=3600, "
+    "stale-while-revalidate=86400, stale-if-error=86400"
+)
+# ponytail: 静态文件未内容哈希；浏览器 TTL 限 1h，Railway 每次部署全量清缓存。
+STATIC_CACHE_CONTROL: Final = (
+    "public, max-age=3600, s-maxage=86400, "
+    "stale-while-revalidate=604800, stale-if-error=604800"
+)
+
+
+class CacheControlledStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = STATIC_CACHE_CONTROL
+        return response
 
 
 def create_app() -> FastAPI:
@@ -58,12 +76,15 @@ def create_app() -> FastAPI:
 
     # 静态前端资源 —— web/ 下 css / js / html
     if WEB_ROOT.exists():
-        app.mount("/static", StaticFiles(directory=WEB_ROOT), name="static")
+        app.mount("/static", CacheControlledStaticFiles(directory=WEB_ROOT), name="static")
 
     # 页面
     def _page(name: str):
         async def _serve() -> FileResponse:
-            return FileResponse(WEB_ROOT / name)
+            return FileResponse(
+                WEB_ROOT / name,
+                headers={"Cache-Control": HTML_CACHE_CONTROL},
+            )
 
         return _serve
 

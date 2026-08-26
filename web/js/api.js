@@ -27,6 +27,14 @@ export async function api(method, path, body) {
     if (res.status === 403 && msg === "请先完善个人资料") {
       window.dispatchEvent(new CustomEvent("profile:required"));
     }
+    if (
+      res.status === 401
+      && path !== "/api/auth/login"
+      && path !== "/api/auth/register"
+      && path !== "/api/auth/password-reset"
+    ) {
+      window.dispatchEvent(new CustomEvent("session:expired"));
+    }
     const err = new Error(msg);
     err.status = res.status;
     err.payload = data;
@@ -35,8 +43,24 @@ export async function api(method, path, body) {
   return data;
 }
 
+export function apiKeepalive(method, path, body) {
+  const headers = { Accept: "application/json" };
+  const opts = {
+    method,
+    credentials: "same-origin",
+    keepalive: true,
+    headers,
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  return fetch(path, opts).catch(() => null);
+}
+
 export const apiGet = (path) => api("GET", path);
 export const apiPost = (path, body) => api("POST", path, body);
+export const apiPut = (path, body) => api("PUT", path, body);
 export const apiPatch = (path, body) => api("PATCH", path, body);
 export const apiDelete = (path) => api("DELETE", path);
 

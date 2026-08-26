@@ -26,7 +26,11 @@
           <p class="eyebrow">判读概况</p>
           <h2>进度</h2>
         </div>
-        <span class="chip" id="save-state">未保存</span>
+        <div class="save-status" aria-live="polite">
+          <span class="chip" id="save-state">未保存</span>
+          <span class="save-status-detail" id="save-last-saved">尚未在本页保存</span>
+          <span class="save-status-detail" id="save-pending-count">待同步 0 题</span>
+        </div>
       </div>
       <div class="summary-grid quiz-metrics">
         <div class="summary-card"><span>已评估</span><strong id="answered-count">0</strong></div>
@@ -44,12 +48,13 @@
           <span id="progress-caption">已评估 0 / 0</span>
         </div>
         <div class="question-nav" id="question-nav"></div>
-        <p class="question-nav-help">按判读状态分组；数字键 1-5 选择等级，左右箭头切换图像。</p>
+        <p class="question-nav-help">按判读状态分组；数字键 1-5 选择等级，左右箭头切换图像。首次选择后会自动进入下一题。</p>
       </div>
     </aside>
 
     <section class="quiz-main">
       <article class="panel case-panel">
+        <p class="network-state hidden" id="network-state" role="status"></p>
         <div class="case-head">
           <div>
             <p class="eyebrow" id="question-counter">第 1 题</p>
@@ -64,9 +69,18 @@
           <div class="meta-card"><span>本题用时</span><strong id="meta-time">0 秒</strong></div>
         </div>
         <div class="image-grid single">
-          <button type="button" class="image-tile" id="image-tile">
-            <img id="question-image" alt="超声图像" loading="eager">
-          </button>
+          <div class="image-stage">
+            <button type="button" class="image-tile" id="image-tile">
+              <img id="question-image" alt="超声图像" loading="eager">
+            </button>
+            <div class="image-error hidden" id="image-error" role="alert">
+              <p>图像加载失败，请检查网络后重试。若确认图像本身有问题，可标记为不清晰后继续作答。</p>
+              <div class="actions">
+                <button type="button" class="btn btn-primary" id="image-retry-btn">重新加载</button>
+                <button type="button" class="btn" id="image-mark-unclear-btn">标记为不清晰</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="image-feedback-bar" role="group" aria-label="图像反馈">
           <button type="button" class="btn image-feedback-btn" id="feedback-unclear" data-value="unclear" aria-pressed="false">图片不清晰</button>
@@ -129,6 +143,54 @@
     </div>
   </div>
 
-  <script type="module" src="/static/js/quiz.js?v=20260703a"></script>
+  <div class="modal hidden" id="intro-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+    <div class="modal-card panel">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">判读说明</p>
+          <h2 id="intro-title">开始前请阅读</h2>
+        </div>
+      </div>
+      <p class="brand-copy" id="intro-batch-copy">本批图像可分次完成，进度会自动保存。</p>
+      <p class="brand-copy" id="intro-options-copy">请选择与图像特征最接近的一档，不要空着不答。</p>
+      <ul class="intro-list">
+        <li>图片不清晰或有误时，请先点对应标记，再给出最接近的判读。</li>
+        <li>不确定可先选「不确定」或「标记复查」，不必反复停留。</li>
+        <li>提交后看不到标准答案和个人正确率，结果由管理员统一统计。</li>
+        <li>电脑可用数字键 1-5 选择，左右箭头翻题；手机点选后会自动进入下一题。</li>
+      </ul>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="intro-continue-btn">开始判读</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="session-modal" role="dialog" aria-modal="true" aria-labelledby="session-title">
+    <div class="modal-card panel">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">登录已过期</p>
+          <h2 id="session-title">请重新登录以继续保存</h2>
+        </div>
+      </div>
+      <p class="brand-copy">当前答案仍保留在本页。登录成功后会自动同步到服务器。</p>
+      <form id="session-form" class="form-grid">
+        <label class="field">
+          <span>用户名</span>
+          <input id="session-username" name="username" type="text" autocomplete="username" required maxlength="64">
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <input id="session-password" name="password" type="password" autocomplete="current-password" required minlength="6" maxlength="128">
+        </label>
+        <div class="actions field-wide">
+          <button type="submit" class="btn btn-primary" id="session-submit-btn">登录并同步</button>
+        </div>
+        <p class="feedback" id="session-feedback"></p>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/static/js/quiz.js?v=20260825a"></script>
 </body>
 </html>

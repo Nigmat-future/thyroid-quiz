@@ -1,4 +1,4 @@
-import { apiGet } from "./api.js";
+import { apiGet, apiPost } from "./api.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +26,51 @@ function rowLabel(r, i) {
   return Number.isFinite(r.batch_position) ? r.batch_position + 1 : i + 1;
 }
 
+function imageFeedbackLabel(value) {
+  if (value === "unclear") return "图片不清晰";
+  if (value === "incorrect") return "图片有误";
+  return "";
+}
+
+async function setupNextBatch(result) {
+  const button = $("next-batch-btn");
+  if (!button) return;
+  try {
+    const batches = await apiGet(`/api/tasks/${encodeURIComponent(result.task_code)}/batches`);
+    const list = Array.isArray(batches) ? batches : [];
+    const remaining = list.filter((batch) => batch.status !== "submitted").length;
+    const remainingEl = $("remaining-batches");
+    if (remainingEl) {
+      remainingEl.textContent = remaining
+        ? `本任务还有 ${remaining} 批未完成。`
+        : "本任务全部批次已完成。";
+    }
+    const next = list.find((batch) => {
+      return Number(batch.batch_index) > Number(result.batch_index || 0)
+        && batch.status !== "submitted";
+    });
+    if (!next) return;
+    button.textContent = next.status === "in_progress" ? "继续下一批" : "开始下一批";
+    button.classList.remove("hidden");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const attempt = await apiPost("/api/attempts", {
+          task_code: result.task_code,
+          batch_index: Number(next.batch_index),
+        });
+        window.location.href = `/quiz/${attempt.id}`;
+      } catch (error) {
+        $("next-batch-feedback").textContent = error.message || "无法开始下一批";
+        $("next-batch-feedback").dataset.kind = "error";
+        button.disabled = false;
+      }
+    });
+  } catch {
+    // 下一批入口不是结果页的核心内容；批次查询失败时保留返回总览入口。
+  }
+}
+
 async function load() {
   const me = await requireLoggedInWithProfile();
   if (!me) return;
@@ -43,16 +88,21 @@ async function load() {
     ? Number(res.answered)
     : rows.filter((r) => r.answer_text).length;
   const review = rows.filter((r) => r.review_flag).length;
+  const unclear = rows.filter((r) => r.image_feedback === "unclear").length;
+  const incorrect = rows.filter((r) => r.image_feedback === "incorrect").length;
   const total = Number.isFinite(Number(res.total)) ? Number(res.total) : rows.length;
-  const pct = total ? (answered / total) * 100 : 0;
+  const totalSeconds = rows.reduce((sum, row) => sum + Math.max(0, Number(row.time_spent_seconds) || 0), 0);
 
   $("task-name").textContent = res.task_name;
   $("task-meta").textContent = `任务编码 ${res.task_code} · 批次 ${(res.batch_index || 0) + 1} · 提交于 ${fmt(res.submitted_at)}`;
-  $("answered-pct").textContent = `${pct.toFixed(1)}%`;
+  $("total-time").textContent = formatSeconds(totalSeconds);
   $("answered-num").textContent = answered;
   $("total-num").textContent = total;
   $("review-num").textContent = review;
+  $("unclear-num").textContent = unclear;
+  $("incorrect-num").textContent = incorrect;
   $("submitted-at").textContent = fmt(res.submitted_at);
+  await setupNextBatch(res);
 
   const root = $("rows-root");
   if (!rows.length) { root.innerHTML = `<p class="brand-copy">暂无图像</p>`; return; }
@@ -65,6 +115,7 @@ async function load() {
         <div class="result-row-head">
           <p class="eyebrow">第 ${i + 1} 张图像 · 批内 ${rowLabel(r, i)}</p>
           ${r.review_flag ? `<span class="chip chip-warning">已标记需复核</span>` : ""}
+          ${imageFeedbackLabel(r.image_feedback) ? `<span class="chip">${escapeHtml(imageFeedbackLabel(r.image_feedback))}</span>` : ""}
         </div>
         <p class="row-line"><span>我的判读</span><strong>${escapeHtml(r.answer_text || "(未判读)")}</strong></p>
         <p class="row-line"><span>用时</span><strong>${formatSeconds(r.time_spent_seconds || 0)}</strong></p>

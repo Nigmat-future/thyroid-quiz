@@ -8,6 +8,9 @@ const $ = (id) => document.getElementById(id);
 
 const ROLE_LABELS = { admin: "管理员", author: "任务管理员", doctor: "判读者" };
 const STATUS_LABELS = { in_progress: "进行中", submitted: "已提交" };
+const adminViews = { users: "management", attempts: "management" };
+const RESEARCH_VIEW = "research";
+const RESEARCH_VIEW_CLASS = "research-view";
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -87,27 +90,24 @@ function renderFeedbackSummaryBanner(list) {
       </div>
     </div>`;
 }
-function renderAttemptSummaryTable(list) {
+function renderAttemptSummaryTable(list, researchView) {
   if (!list.length) return `<p class="brand-copy">当前筛选下暂无用户汇总。</p>`;
+  const researchColumns = researchView
+    ? `<th>Accuracy</th><th>AUC</th><th>NPV</th><th>PPV</th><th>Sensitivity</th><th>Specificity</th><th>不确定</th>`
+    : `<th>完成度</th><th>进行中已答</th>`;
   return `
     <div class="summary-block">
       <div class="panel-head summary-head">
-        <div><p class="eyebrow">当前筛选汇总</p><h3>按用户查看</h3></div>
+        <div><p class="eyebrow">当前筛选汇总</p><h3>${researchView ? "研究指标" : "按用户查看"}</h3></div>
       </div>
       <table class="history-table summary-table">
-        <thead><tr><th>用户</th><th>Accuracy</th><th>AUC</th><th>NPV</th><th>PPV</th><th>Sensitivity</th><th>Specificity</th><th>已提交已答</th><th>进行中已答</th><th>不确定</th></tr></thead>
+        <thead><tr><th>用户</th>${researchColumns}</tr></thead>
         <tbody>${list.map((user) => `
           <tr>
             <td>${escapeHtml(user.username)}${user.display_name ? `<span class="history-subtext">${escapeHtml(user.display_name)}</span>` : ""}${user.work_hospital ? `<span class="history-subtext">${escapeHtml(user.work_hospital)}</span>` : ""}${user.physician_title ? `<span class="history-subtext">${escapeHtml(user.physician_title)}</span>` : ""}${user.career_stage ? `<span class="history-subtext">${escapeHtml(formatCareerLabel(user))}</span>` : ""}</td>
-            <td>${formatAgreement(user)}</td>
-            <td>${formatAuc(user.auc)}</td>
-            <td>${formatPercent(user.npv)}</td>
-            <td>${formatPercent(user.ppv)}</td>
-            <td>${formatPercent(user.sensitivity)}</td>
-            <td>${formatPercent(user.specificity)}</td>
-            <td>${user.submitted_answered || 0}</td>
-            <td>${user.in_progress_answered || 0}</td>
-            <td>${user.uncertain || 0}</td>
+            ${researchView
+              ? `<td>${formatAgreement(user)}</td><td>${formatAuc(user.auc)}</td><td>${formatPercent(user.npv)}</td><td>${formatPercent(user.ppv)}</td><td>${formatPercent(user.sensitivity)}</td><td>${formatPercent(user.specificity)}</td><td>${user.uncertain || 0}</td>`
+              : `<td>${user.submitted_answered || 0} 题</td><td>${user.in_progress_answered || 0} 题</td>`}
           </tr>
         `).join("")}</tbody>
       </table>
@@ -139,22 +139,41 @@ function bindTabs() {
   });
 }
 
+function bindViewToggles() {
+  document.querySelectorAll(".admin-view-toggle [data-admin-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = button.dataset.viewTarget;
+      const view = button.dataset.adminView;
+      if (!target || !view || !(target in adminViews)) return;
+      adminViews[target] = view;
+      button.closest(".admin-view-toggle")?.querySelectorAll("[data-admin-view]").forEach((item) => {
+        item.classList.toggle("active", item === button);
+      });
+      if (target === "users") loadUsers();
+      if (target === "attempts") loadAttempts();
+    });
+  });
+}
+
 async function loadUsers() {
   const root = $("users-root");
   try {
     const list = await apiGet("/api/admin/users");
+    const researchView = adminViews.users === RESEARCH_VIEW;
+    const tableHead = researchView
+      ? "<th>ID</th><th>用户</th><th>角色 / 状态</th><th>核心指标</th><th>诊断指标</th><th>提交数据</th><th></th>"
+      : "<th>ID</th><th>用户</th><th>角色 / 状态</th><th>完成度</th><th>关键表现</th><th>注册</th><th></th>";
     root.innerHTML = `
       <table class="history-table">
-        <thead><tr><th>ID</th><th>用户</th><th>角色 / 状态</th><th>完成度</th><th>核心指标</th><th>诊断指标</th><th>注册</th><th></th></tr></thead>
+        <thead><tr>${tableHead}</tr></thead>
         <tbody>${list.map((user) => `
           <tr>
             <td>${user.id}</td>
             <td>${escapeHtml(user.username)}${user.display_name ? `<span class="history-subtext">${escapeHtml(user.display_name)}</span>` : ""}${user.work_hospital ? `<span class="history-subtext">${escapeHtml(user.work_hospital)}</span>` : ""}${user.physician_title ? `<span class="history-subtext">${escapeHtml(user.physician_title)}</span>` : ""}${user.career_stage ? `<span class="history-subtext">${escapeHtml(formatCareerLabel(user))}</span>` : ""}</td>
             <td><span class="chip">${ROLE_LABELS[user.role] || user.role}</span><span class="history-subtext">${user.is_active ? "启用" : "停用"}</span></td>
-            <td>${renderUserProgress(user)}</td>
-            <td>${renderUserCoreMetrics(user)}</td>
-            <td>${renderUserDiagnosticMetrics(user)}</td>
-            <td>${fmt(user.created_at)}</td>
+            ${researchView
+              ? `<td>${renderUserCoreMetrics(user)}</td><td>${renderUserDiagnosticMetrics(user)}</td><td>${renderUserProgress(user)}</td>`
+              : `<td>${renderUserProgress(user)}</td><td>${renderMetricLines([["AUC", formatAuc(user.auc)], ["Accuracy", formatAgreement(user)]])}</td><td>${fmt(user.created_at)}</td>`}
             <td><button class="btn" data-edit="${user.id}">编辑</button></td>
           </tr>
         `).join("")}</tbody>
@@ -248,11 +267,16 @@ async function loadAttempts() {
       apiGet("/api/admin/attempts/user-summaries" + (q ? "?" + q : "")),
       apiGet("/api/admin/attempts" + (q ? "?" + q : "")),
     ]);
-    summaryRoot.innerHTML = renderFeedbackSummaryBanner(list) + renderAttemptSummaryTable(summaryList);
+    const researchView = adminViews.attempts === RESEARCH_VIEW;
+    summaryRoot.innerHTML = renderFeedbackSummaryBanner(list)
+      + renderAttemptSummaryTable(summaryList, researchView);
     if (!list.length) { root.innerHTML = `<p class="brand-copy">无结果</p>`; return; }
+    const tableHead = researchView
+      ? "<th>ID</th><th>用户</th><th>研究任务</th><th>状态</th><th>图像反馈</th><th>提交尝试</th><th>Accuracy</th><th>AUC</th><th>开始</th><th>提交</th><th></th>"
+      : "<th>ID</th><th>用户</th><th>研究任务</th><th>状态</th><th>图像反馈</th><th>完成度</th><th>开始</th><th>提交</th><th></th>";
     root.innerHTML = `
       <table class="history-table">
-        <thead><tr><th>ID</th><th>用户</th><th>研究任务</th><th>状态</th><th>图像反馈</th><th>提交尝试</th><th>Accuracy</th><th>AUC</th><th>开始</th><th>提交</th><th></th></tr></thead>
+        <thead><tr>${tableHead}</tr></thead>
         <tbody>${list.map((attempt) => `
           <tr>
             <td>${attempt.id}</td>
@@ -260,9 +284,9 @@ async function loadAttempts() {
             <td>${escapeHtml(attempt.task_name)} <code>${escapeHtml(attempt.task_code)}</code><span class="history-subtext">批次 ${(attempt.batch_index || 0) + 1}</span></td>
             <td><span class="chip ${attempt.status === "submitted" ? "chip-success" : "chip-muted"}">${STATUS_LABELS[attempt.status] || attempt.status}</span></td>
             <td>${escapeHtml(renderAttemptFeedback(attempt))}</td>
-            <td>${escapeHtml(formatSubmitAttempts(attempt))}</td>
-            <td>${renderAttemptAgreement(attempt)}</td>
-            <td>${formatAuc(attempt.auc)}</td>
+            ${researchView
+              ? `<td>${escapeHtml(formatSubmitAttempts(attempt))}</td><td>${renderAttemptAgreement(attempt)}</td><td>${formatAuc(attempt.auc)}</td>`
+              : `<td>${renderAttemptAgreement(attempt)}</td>`}
             <td>${fmt(attempt.started_at)}</td>
             <td>${fmt(attempt.submitted_at)}</td>
             <td><button class="btn" type="button" data-attempt-detail="${attempt.id}">查看</button></td>
@@ -292,6 +316,7 @@ function bindFilter() {
     otherInputId: "m-career-other",
   });
   bindTabs();
+  bindViewToggles();
   bindUserModal();
   bindFilter();
   await loadUsers();

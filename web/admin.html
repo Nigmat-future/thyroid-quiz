@@ -32,6 +32,10 @@
     <section class="panel tab-pane" data-pane="users">
       <div class="panel-head">
         <div><p class="eyebrow">用户管理</p><h2>研究账号</h2></div>
+        <div class="admin-view-toggle" id="users-view-toggle" role="group" aria-label="用户信息视图">
+          <button class="tab active" type="button" data-admin-view="management" data-view-target="users">管理视图</button>
+          <button class="tab" type="button" data-admin-view="research" data-view-target="users">研究视图</button>
+        </div>
       </div>
       <div id="users-root"><p class="brand-copy">加载中…</p></div>
     </section>
@@ -39,6 +43,10 @@
     <section class="panel tab-pane hidden" data-pane="attempts">
       <div class="panel-head">
         <div><p class="eyebrow">判读记录</p><h2>全部判读记录</h2></div>
+        <div class="admin-view-toggle" id="attempts-view-toggle" role="group" aria-label="判读记录视图">
+          <button class="tab active" type="button" data-admin-view="management" data-view-target="attempts">管理视图</button>
+          <button class="tab" type="button" data-admin-view="research" data-view-target="attempts">研究视图</button>
+        </div>
       </div>
       <form class="filter-grid" id="attempt-filter">
         <label class="field">
@@ -131,6 +139,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/js/admin.js"></script>
+  <script type="module" src="/static/js/admin.js?v=20260703b"></script>
 </body>
 </html>

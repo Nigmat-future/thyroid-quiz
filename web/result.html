@@ -22,15 +22,30 @@
 
   <main class="page-shell">
     <section class="panel">
+      <div class="result-completion-banner" role="status">
+        <div>
+          <p class="eyebrow">提交成功</p>
+          <h2>本批判读已成功提交</h2>
+          <p class="brand-copy">研究结果由管理员统一统计，当前页面不会显示标准答案或个人正确率。</p>
+          <p class="brand-copy" id="remaining-batches"></p>
+        </div>
+        <div class="actions result-actions">
+          <a class="btn btn-primary" href="/">返回任务总览</a>
+          <button class="btn hidden" type="button" id="next-batch-btn">开始下一批</button>
+        </div>
+        <p class="feedback" id="next-batch-feedback"></p>
+      </div>
       <div class="result-summary">
         <div class="big-score">
-          <strong id="answered-pct">--%</strong>
-          <span>完成率</span>
+          <strong id="total-time">--</strong>
+          <span>本批累计用时</span>
         </div>
         <div class="summary-grid">
           <div class="summary-card"><span>已评估</span><strong id="answered-num">-</strong></div>
           <div class="summary-card"><span>题数</span><strong id="total-num">-</strong></div>
           <div class="summary-card"><span>标记复查</span><strong id="review-num">-</strong></div>
+          <div class="summary-card"><span>图片不清晰</span><strong id="unclear-num">-</strong></div>
+          <div class="summary-card"><span>图片有误</span><strong id="incorrect-num">-</strong></div>
           <div class="summary-card"><span>提交时间</span><strong id="submitted-at">-</strong></div>
         </div>
       </div>

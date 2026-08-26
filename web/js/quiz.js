@@ -1,5 +1,12 @@
 // 答题主逻辑：load attempt -> 渲染图像 -> 自动保存 -> 提交。
-import { api, apiGet, apiPost } from "./api.js";
+import { apiGet, apiPost, apiPut, apiKeepalive } from "./api.js";
+import {
+  clearAttemptStore,
+  hasSeenQuizIntro,
+  loadAttemptStore,
+  markQuizIntroSeen,
+  saveAttemptStore,
+} from "./attempt_store.js";
 import { preloadNextQuestionImage } from "./image_preload.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
@@ -7,17 +14,32 @@ const $ = (id) => document.getElementById(id);
 const attemptId = Number(location.pathname.split("/").filter(Boolean).pop() || 0);
 
 let attempt = null;
+let currentUser = null;
 let optionsForDisplay = [];
 let answersMap = new Map(); // q_id -> { answer_text, note, review_flag, time_spent_seconds, dirty }
 let currentIdx = 0;
 let saveTimer = null;
+let autoAdvanceTimer = null;
+let heartbeatTimer = null;
 let questionEnterAt = Date.now();
+let lastInputAt = Date.now();
 let timeTicker = null;
 let isSubmitting = false;
 let imagePreloadToken = 0;
 let highlightUnanswered = false;
+let lastSavedAt = null;
+let isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+let timePaused = false;
+let sessionModalOpen = false;
+let resolvingSession = false;
+let ignoreOptionClicksUntil = 0;
 
 const SAVE_DEBOUNCE_MS = 600;
+const AUTO_ADVANCE_MS = 420;
+const HEARTBEAT_MS = 15000;
+const IDLE_PAUSE_MS = 120000;
+const MAX_QUESTION_SECONDS = 1800;
+const MAX_INCREMENT_SECONDS = 180;
 const IMAGE_FEEDBACK = {
   unclear: "unclear",
   incorrect: "incorrect",
@@ -36,6 +58,10 @@ function shuffleCopy(arr) {
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+}
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
 }
 
 function ensureAnswer(questionId) {
@@ -64,7 +90,9 @@ function formatSeconds(seconds) {
 }
 
 function elapsedOnCurrent() {
-  return Math.max(0, Math.floor((Date.now() - questionEnterAt) / 1000));
+  if (!attempt || timePaused || (typeof document !== "undefined" && document.hidden)) return 0;
+  const raw = Math.max(0, Math.floor((Date.now() - questionEnterAt) / 1000));
+  return Math.min(MAX_INCREMENT_SECONDS, raw);
 }
 
 function accrueCurrentTime() {
@@ -73,8 +101,11 @@ function accrueCurrentTime() {
   const cur = ensureAnswer(q.id);
   const elapsed = elapsedOnCurrent();
   if (elapsed > 0) {
-    cur.time_spent_seconds = Math.max(0, cur.time_spent_seconds || 0) + elapsed;
-    cur.dirty = true;
+    const next = Math.min(MAX_QUESTION_SECONDS, Math.max(0, cur.time_spent_seconds || 0) + elapsed);
+    if (next !== cur.time_spent_seconds) {
+      cur.time_spent_seconds = next;
+      cur.dirty = true;
+    }
     questionEnterAt = Date.now();
   }
   updateTimeLabel();
@@ -91,6 +122,80 @@ function setSaveState(label, kind = "muted") {
   $("save-state").textContent = label;
   $("save-state").className = "chip " + (kind === "success" ? "chip-success" : kind === "error" ? "chip-danger" : "chip-muted");
   $("meta-save").textContent = label;
+  updateSaveDetails();
+}
+
+function formatSavedTime(date) {
+  if (!date) return "尚未在本页保存";
+  return `已保存于 ${date.toLocaleTimeString("zh-CN", { hour12: false })}`;
+}
+
+function dirtyAnswerCount() {
+  if (!attempt) return 0;
+  return attempt.questions.reduce((count, question) => {
+    return count + (ensureAnswer(question.id).dirty ? 1 : 0);
+  }, 0);
+}
+
+function updateSaveDetails() {
+  const savedEl = $("save-last-saved");
+  const pendingEl = $("save-pending-count");
+  if (savedEl) savedEl.textContent = formatSavedTime(lastSavedAt);
+  if (pendingEl) pendingEl.textContent = `待同步 ${dirtyAnswerCount()} 题`;
+}
+
+function persistLocal() {
+  if (!attempt) return false;
+  const answers = {};
+  for (const q of attempt.questions) {
+    const cur = ensureAnswer(q.id);
+    answers[String(q.id)] = {
+      answer_text: cur.answer_text || "",
+      note: cur.note || "",
+      image_feedback: cur.image_feedback || "",
+      review_flag: Boolean(cur.review_flag),
+      time_spent_seconds: Math.max(0, cur.time_spent_seconds || 0),
+      dirty: Boolean(cur.dirty),
+    };
+  }
+  return saveAttemptStore(attempt.id, { currentIdx, answers });
+}
+
+function mergeLocalBackup() {
+  const store = loadAttemptStore(attempt.id);
+  if (!store?.answers) return store;
+  for (const q of attempt.questions) {
+    const local = store.answers[String(q.id)];
+    if (!local || !local.dirty) continue;
+    const cur = ensureAnswer(q.id);
+    cur.answer_text = local.answer_text || "";
+    cur.note = local.note || "";
+    cur.image_feedback = local.image_feedback || "";
+    cur.review_flag = Boolean(local.review_flag);
+    cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, local.time_spent_seconds || 0);
+    cur.dirty = true;
+  }
+  return store;
+}
+
+function resumeIndex(store) {
+  const stored = Number(store?.currentIdx);
+  if (Number.isInteger(stored) && stored >= 0 && stored < attempt.questions.length) {
+    return stored;
+  }
+  const firstUnanswered = attempt.questions.findIndex((q) => !ensureAnswer(q.id).answer_text);
+  return firstUnanswered >= 0 ? firstUnanswered : 0;
+}
+
+function setNetworkState(offline) {
+  isOffline = offline;
+  const state = $("network-state");
+  if (!state) return;
+  state.classList.toggle("hidden", !offline);
+  state.textContent = offline
+    ? "当前处于离线状态，答案已保存在本机，联网后自动重试同步。"
+    : "";
+  if (offline) setSaveState("离线待同步", "error");
 }
 
 function answerHasSavedContent(ans) {
@@ -102,9 +207,27 @@ function questionLabel(q, idx) {
   return String(pos);
 }
 
+function showIntroIfNeeded() {
+  const modal = $("intro-modal");
+  if (!modal || hasSeenQuizIntro(currentUser?.id)) return;
+  const count = attempt.questions.length;
+  const minutes = Math.max(8, Math.round(count * 0.4));
+  $("intro-batch-copy").textContent =
+    `本批共 ${count} 张图像，大约需要 ${minutes} 分钟。可随时离开，进度会自动保存，下次从上次位置继续。`;
+  $("intro-options-copy").textContent =
+    `五档量表：${(optionsForDisplay.length ? optionsForDisplay : attempt.answer_options).join("、")}。请按图像特征选择最接近的一档，不要空着不答。`;
+  modal.classList.remove("hidden");
+}
+
+function closeIntro() {
+  markQuizIntroSeen(currentUser?.id);
+  $("intro-modal")?.classList.add("hidden");
+}
+
 async function load() {
   const me = await requireLoggedInWithProfile();
   if (!me) return;
+  currentUser = me;
   try {
     attempt = await apiGet(`/api/attempts/${attemptId}`);
   } catch (e) {
@@ -142,6 +265,7 @@ async function load() {
     });
   }
 
+  const store = mergeLocalBackup();
   $("task-name").textContent = attempt.task_name;
   $("task-eyebrow").textContent = `图像判读中 · ${attempt.task_code}`;
   $("total-count").textContent = String(attempt.questions.length);
@@ -150,8 +274,14 @@ async function load() {
 
   bindControls();
   bindLightbox();
+  setNetworkState(isOffline);
+  updateSaveDetails();
   renderNav();
-  renderQuestion(0);
+  renderQuestion(resumeIndex(store));
+  showIntroIfNeeded();
+  if (dirtyAnswerCount() > 0 && !isOffline) {
+    flushAllDirty().catch(() => {});
+  }
 }
 
 function answeredCount() {
@@ -234,9 +364,16 @@ function renderNav() {
   $("progress-fill").style.width = total ? `${(ans / total) * 100}%` : "0%";
 }
 
+function setImageError(on) {
+  $("image-error")?.classList.toggle("hidden", !on);
+}
+
 function renderQuestion(idx) {
   currentIdx = idx;
   questionEnterAt = Date.now();
+  lastInputAt = Date.now();
+  timePaused = Boolean(document.hidden);
+  persistLocal();
   const q = currentQuestion();
   const cur = ensureAnswer(q.id);
 
@@ -244,6 +381,7 @@ function renderQuestion(idx) {
   $("question-title").textContent = `题号 #${q.order_index + 1}`;
   $("meta-order").textContent = String(q.order_index + 1);
   $("meta-batch-pos").textContent = `${questionLabel(q, idx)} / ${attempt.questions.length}`;
+  setImageError(false);
   $("question-image").src = q.image_url;
   preloadNextWhenCurrentImageReady(idx);
   $("note-input").value = cur.note || "";
@@ -252,8 +390,8 @@ function renderQuestion(idx) {
   $("review-toggle").textContent = cur.review_flag ? "已标记复查" : "标记复查";
   renderImageFeedback(cur.image_feedback || "");
   setSaveState(
-    cur.dirty ? "待保存" : (answerHasSavedContent(cur) ? "已保存" : "未保存"),
-    cur.dirty ? "muted" : (answerHasSavedContent(cur) ? "success" : "muted"),
+    cur.dirty ? (isOffline ? "离线待同步" : "待保存") : (answerHasSavedContent(cur) ? "已保存" : "未保存"),
+    cur.dirty ? (isOffline ? "error" : "muted") : (answerHasSavedContent(cur) ? "success" : "muted"),
   );
 
   const optsEl = $("answer-options");
@@ -268,9 +406,11 @@ function renderQuestion(idx) {
   });
 
   $("note-input").oninput = () => {
+    cancelAutoAdvance();
     const ans = ensureAnswer(q.id);
     ans.note = $("note-input").value;
     ans.dirty = true;
+    persistLocal();
     scheduleSave();
   };
 
@@ -288,19 +428,44 @@ function preloadNextWhenCurrentImageReady(idx) {
   const preload = () => {
     if (token === imagePreloadToken) preloadNextQuestionImage(attempt.questions, idx);
   };
-  if (img.complete) {
+  if (img.complete && img.naturalWidth) {
     preload();
   } else {
     img.addEventListener("load", preload, { once: true });
   }
 }
 
+function cancelAutoAdvance() {
+  if (autoAdvanceTimer) {
+    clearTimeout(autoAdvanceTimer);
+    autoAdvanceTimer = null;
+  }
+}
+
+function scheduleAutoAdvance() {
+  cancelAutoAdvance();
+  if (currentIdx >= attempt.questions.length - 1) return;
+  if (ensureAnswer(currentQuestion().id).review_flag) return;
+  const delay = prefersReducedMotion() ? 0 : AUTO_ADVANCE_MS;
+  autoAdvanceTimer = setTimeout(() => {
+    autoAdvanceTimer = null;
+    if (document.activeElement === $("note-input")) return;
+    if (!$("submit-modal").classList.contains("hidden")) return;
+    if (!$("lightbox").classList.contains("hidden")) return;
+    ignoreOptionClicksUntil = Date.now() + 450;
+    goTo(currentIdx + 1);
+  }, delay);
+}
+
 function chooseAnswer(value) {
+  if (Date.now() < ignoreOptionClicksUntil) return;
   const q = currentQuestion();
   const ans = ensureAnswer(q.id);
+  const firstAnswer = !ans.answer_text;
   ans.answer_text = value;
   ans.dirty = true;
   answersMap.set(q.id, ans);
+  persistLocal();
 
   const optsEl = $("answer-options");
   optsEl.querySelectorAll(".option-pill").forEach((p) => {
@@ -316,6 +481,7 @@ function chooseAnswer(value) {
     setQuizFeedback("");
   }
   renderNav();
+  if (firstAnswer) scheduleAutoAdvance();
 }
 
 function chooseAnswerByIndex(idx) {
@@ -324,10 +490,12 @@ function chooseAnswerByIndex(idx) {
 }
 
 function toggleReview() {
+  cancelAutoAdvance();
   const q = currentQuestion();
   const ans = ensureAnswer(q.id);
   ans.review_flag = !ans.review_flag;
   ans.dirty = true;
+  persistLocal();
   $("review-toggle").classList.toggle("is-on", ans.review_flag);
   $("review-toggle").setAttribute("aria-pressed", ans.review_flag ? "true" : "false");
   $("review-toggle").textContent = ans.review_flag ? "已标记复查" : "标记复查";
@@ -351,17 +519,84 @@ function toggleImageFeedback(value) {
   const ans = ensureAnswer(q.id);
   ans.image_feedback = ans.image_feedback === value ? "" : value;
   ans.dirty = true;
+  persistLocal();
   renderImageFeedback(ans.image_feedback);
   setSaveState("保存中...", "muted");
   scheduleSave();
 }
 
+function dirtyAnswerItems() {
+  const items = [];
+  for (const q of attempt.questions) {
+    const cur = ensureAnswer(q.id);
+    if (!cur.dirty) continue;
+    items.push({
+      question_id: q.id,
+      answer_text: cur.answer_text || "",
+      note: cur.note || "",
+      image_feedback: cur.image_feedback || "",
+      review_flag: Boolean(cur.review_flag),
+      time_spent_seconds: Math.max(0, Math.min(MAX_QUESTION_SECONDS, cur.time_spent_seconds || 0)),
+    });
+  }
+  return items;
+}
+
+function applySavedSnapshots(snapshots) {
+  for (const saved of snapshots || []) {
+    const cur = ensureAnswer(saved.question_id);
+    cur.answer_text = saved.answer_text || "";
+    cur.note = saved.note || "";
+    cur.image_feedback = saved.image_feedback || "";
+    cur.review_flag = Boolean(saved.review_flag);
+    cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, saved.time_spent_seconds || 0);
+    cur.dirty = false;
+  }
+}
+
+async function persistDirtyAnswers() {
+  if (!attempt || !attempt.questions.length) return true;
+  const items = dirtyAnswerItems();
+  persistLocal();
+  if (!items.length) return true;
+  if (isOffline) {
+    setSaveState("离线待同步", "error");
+    updateSaveDetails();
+    return false;
+  }
+  try {
+    const result = await apiPut(`/api/attempts/${attempt.id}/answers`, { answers: items });
+    applySavedSnapshots(result.answers);
+    lastSavedAt = new Date();
+    setSaveState("已保存", "success");
+    updateTimeLabel();
+    persistLocal();
+    renderNav();
+    return true;
+  } catch (e) {
+    if (e.status === 401) {
+      openSessionModal();
+      setSaveState("登录已过期", "error");
+    } else {
+      setSaveState("保存失败：" + e.message, "error");
+    }
+    throw e;
+  }
+}
+
 async function goTo(idx) {
   if (idx < 0 || idx >= attempt.questions.length || idx === currentIdx) return false;
-  const saved = await flushSave({ includeTime: true });
-  if (!saved) {
-    setQuizFeedback("当前题保存失败，请检查网络后重试，无法切换题目。");
-    return false;
+  cancelAutoAdvance();
+  accrueCurrentTime();
+  persistLocal();
+  if (!isOffline) {
+    const saved = await flushSave({ includeTime: false });
+    if (!saved) {
+      setQuizFeedback("当前题保存失败，请检查网络后重试，无法切换题目。");
+      return false;
+    }
+  } else {
+    setSaveState("离线待同步", "error");
   }
   setQuizFeedback("");
   renderQuestion(idx);
@@ -370,6 +605,8 @@ async function goTo(idx) {
 
 function scheduleSave() {
   if (saveTimer) clearTimeout(saveTimer);
+  persistLocal();
+  updateSaveDetails();
   saveTimer = setTimeout(() => {
     flushSave({ includeTime: true }).catch((e) => {
       setQuizFeedback("自动保存失败：" + (e.message || "请检查网络"), "error");
@@ -377,52 +614,12 @@ function scheduleSave() {
   }, SAVE_DEBOUNCE_MS);
 }
 
-async function persistAnswer(questionId, { includeTime = false } = {}) {
-  const idx = attempt.questions.findIndex((q) => q.id === questionId);
-  if (idx < 0) return true;
-  const wasCurrent = idx === currentIdx;
-  if (includeTime && wasCurrent) accrueCurrentTime();
-
-  const q = attempt.questions[idx];
-  const cur = ensureAnswer(q.id);
-  if (!cur.dirty) return true;
-
-  try {
-    const saved = await api("PUT", `/api/attempts/${attempt.id}/answers/${q.id}`, {
-      answer_text: cur.answer_text || "",
-      note: cur.note || "",
-      image_feedback: cur.image_feedback || "",
-      review_flag: Boolean(cur.review_flag),
-      time_spent_seconds: Math.max(0, cur.time_spent_seconds || 0),
-    });
-    cur.answer_text = saved.answer_text || "";
-    cur.note = saved.note || "";
-    cur.image_feedback = saved.image_feedback || "";
-    cur.review_flag = Boolean(saved.review_flag);
-    cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, saved.time_spent_seconds || 0);
-    cur.dirty = false;
-    if (wasCurrent) {
-      setSaveState("已保存", "success");
-      updateTimeLabel();
-    }
-    renderNav();
-    return true;
-  } catch (e) {
-    if (wasCurrent) setSaveState("保存失败：" + e.message, "error");
-    throw e;
-  }
-}
-
 async function flushAllDirty() {
   if (!attempt || !attempt.questions.length) return true;
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   accrueCurrentTime();
   try {
-    for (const q of attempt.questions) {
-      if (!ensureAnswer(q.id).dirty) continue;
-      await persistAnswer(q.id);
-    }
-    return true;
+    return await persistDirtyAnswers();
   } catch {
     return false;
   }
@@ -431,17 +628,97 @@ async function flushAllDirty() {
 async function flushSave({ includeTime = false } = {}) {
   if (!attempt || !attempt.questions.length) return true;
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  if (includeTime) accrueCurrentTime();
   try {
-    return await persistAnswer(currentQuestion().id, { includeTime });
+    return await persistDirtyAnswers();
   } catch (e) {
-    setSaveState("保存失败：" + e.message, "error");
+    setSaveState("保存失败：" + (e.message || "请检查网络"), "error");
     return false;
   }
+}
+
+function persistOnLeave() {
+  if (!attempt) return;
+  accrueCurrentTime();
+  persistLocal();
+  const items = dirtyAnswerItems();
+  if (!items.length || isOffline) return;
+  apiKeepalive("PUT", `/api/attempts/${attempt.id}/answers`, { answers: items });
+}
+
+function pauseTimer() {
+  accrueCurrentTime();
+  timePaused = true;
+}
+
+function resumeTimer() {
+  timePaused = false;
+  questionEnterAt = Date.now();
+  lastInputAt = Date.now();
+  updateTimeLabel();
+}
+
+function markUserActivity() {
+  lastInputAt = Date.now();
+  if (timePaused && !document.hidden) resumeTimer();
 }
 
 function isEditableTarget(target) {
   const tag = target?.tagName?.toLowerCase();
   return tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable;
+}
+
+function openSessionModal() {
+  if (sessionModalOpen) return;
+  sessionModalOpen = true;
+  persistLocal();
+  if (currentUser?.username && $("session-username") && !$("session-username").value) {
+    $("session-username").value = currentUser.username;
+  }
+  $("session-modal")?.classList.remove("hidden");
+  $("session-feedback").textContent = "";
+  $("session-password")?.focus();
+}
+
+function closeSessionModal() {
+  sessionModalOpen = false;
+  $("session-modal")?.classList.add("hidden");
+}
+
+async function resolveSession(event) {
+  event?.preventDefault();
+  if (resolvingSession) return;
+  resolvingSession = true;
+  const username = $("session-username").value.trim();
+  const password = $("session-password").value;
+  const feedback = $("session-feedback");
+  feedback.textContent = "";
+  $("session-submit-btn").disabled = true;
+  try {
+    await apiPost("/api/auth/login", { username, password });
+    closeSessionModal();
+    setSaveState("恢复登录，正在同步...", "muted");
+    const saved = await flushAllDirty();
+    if (!saved) setQuizFeedback("登录已恢复，但答案尚未同步成功，请点击“立即保存”。", "error");
+    else setQuizFeedback("");
+  } catch (e) {
+    feedback.textContent = e.message || "登录失败";
+    feedback.dataset.kind = "error";
+    sessionModalOpen = true;
+    $("session-modal")?.classList.remove("hidden");
+  } finally {
+    resolvingSession = false;
+    $("session-submit-btn").disabled = false;
+  }
+}
+
+function retryCurrentImage() {
+  const q = currentQuestion();
+  if (!q) return;
+  const img = $("question-image");
+  const glue = q.image_url.includes("?") ? "&" : "?";
+  setImageError(false);
+  img.src = `${q.image_url}${glue}retry=${Date.now()}`;
 }
 
 function bindControls() {
@@ -461,7 +738,67 @@ function bindControls() {
   $("submit-modal").addEventListener("click", (e) => {
     if (e.target.id === "submit-modal") closeSubmitReview();
   });
-  window.addEventListener("beforeunload", () => { accrueCurrentTime(); flushSave(); });
+  $("intro-continue-btn")?.addEventListener("click", closeIntro);
+  $("session-form")?.addEventListener("submit", resolveSession);
+  $("image-retry-btn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    retryCurrentImage();
+  });
+  $("image-mark-unclear-btn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (ensureAnswer(currentQuestion().id).image_feedback !== IMAGE_FEEDBACK.unclear) {
+      toggleImageFeedback(IMAGE_FEEDBACK.unclear);
+    }
+  });
+  $("question-image").addEventListener("error", () => setImageError(true));
+  $("question-image").addEventListener("load", () => setImageError(false));
+  $("note-input").addEventListener("focus", cancelAutoAdvance);
+
+  window.addEventListener("pagehide", persistOnLeave);
+  window.addEventListener("beforeunload", persistOnLeave);
+  window.addEventListener("offline", () => {
+    persistLocal();
+    setNetworkState(true);
+  });
+  window.addEventListener("online", async () => {
+    setNetworkState(false);
+    if (!attempt || dirtyAnswerCount() === 0) return;
+    setSaveState("恢复联网，正在重试...", "muted");
+    const saved = await flushAllDirty();
+    if (!saved) {
+      setQuizFeedback("自动重试失败，请点击“立即保存”再次尝试。", "error");
+    } else {
+      setQuizFeedback("");
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      pauseTimer();
+      persistOnLeave();
+    } else {
+      resumeTimer();
+    }
+  });
+  window.addEventListener("session:expired", () => {
+    if (attempt) openSessionModal();
+  });
+  ["pointerdown", "keydown", "mousemove"].forEach((type) => {
+    document.addEventListener(type, markUserActivity, { passive: true });
+  });
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = setInterval(() => {
+    if (!attempt) return;
+    if (Date.now() - lastInputAt > IDLE_PAUSE_MS && !timePaused) pauseTimer();
+    if (timePaused || document.hidden) return;
+    accrueCurrentTime();
+    persistLocal();
+    if (dirtyAnswerCount() > 0 && !isOffline) {
+      persistDirtyAnswers().catch(() => {});
+    }
+  }, HEARTBEAT_MS);
+
   document.addEventListener("keydown", (e) => {
     if (isEditableTarget(e.target) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (!$("lightbox").classList.contains("hidden")) {
@@ -472,6 +809,11 @@ function bindControls() {
       if (e.key === "Escape") closeSubmitReview();
       return;
     }
+    if (!$("intro-modal")?.classList.contains("hidden")) {
+      if (e.key === "Escape" || e.key === "Enter") closeIntro();
+      return;
+    }
+    if (!$("session-modal")?.classList.contains("hidden")) return;
     if (/^[1-5]$/.test(e.key)) {
       e.preventDefault();
       chooseAnswerByIndex(Number(e.key) - 1);
@@ -519,7 +861,9 @@ function reportSubmitEvent(stage, outcome, stats, detail) {
 }
 
 function openSubmitReview() {
+  cancelAutoAdvance();
   accrueCurrentTime();
+  persistLocal();
   flushSave({ includeTime: true }).then((saved) => {
     if (!saved) {
       setQuizFeedback("当前题保存失败，请检查网络后重试。");
@@ -616,6 +960,7 @@ async function doSubmit() {
 
   try {
     await apiPost(`/api/attempts/${attempt.id}/submit`);
+    clearAttemptStore(attempt.id);
     window.location.href = `/result/${attempt.id}`;
   } catch (e) {
     reportSubmitEvent("confirm", "api_error", stats, e.message || "submit failed");
@@ -677,7 +1022,10 @@ function closeLightbox() {
 }
 
 function bindLightbox() {
-  $("image-tile").addEventListener("click", () => openLightbox($("question-image").src));
+  $("image-tile").addEventListener("click", () => {
+    if (!$("image-error")?.classList.contains("hidden")) return;
+    openLightbox($("question-image").src);
+  });
   $("lightbox-image").addEventListener("load", fitLightbox);
   $("lightbox-close").addEventListener("click", closeLightbox);
   $("fit-btn").addEventListener("click", fitLightbox);
@@ -693,7 +1041,7 @@ function bindLightbox() {
   }, { passive: false });
   $("lightbox-stage").addEventListener("pointerdown", (e) => {
     lightboxDragging = true;
-    lightboxDragStart = { x: e.clientX - lightboxOffset.x, y: e.clientY - lightboxOffset.y };
+    lightboxDragStart = { x: e.clientX - lightboxOffset.x, y: e.clientY - lightboxDragStart.y };
     $("lightbox-stage").setPointerCapture(e.pointerId);
   });
   $("lightbox-stage").addEventListener("pointermove", (e) => {

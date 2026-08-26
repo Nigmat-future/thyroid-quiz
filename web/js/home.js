@@ -48,7 +48,7 @@ async function loadTaskBatches(task) {
 function renderBatchMeta(batch) {
   const pieces = [];
   if (batch.total !== undefined && batch.total !== null) {
-    pieces.push(`${Number(batch.total)} 题`);
+    pieces.push(`进度 ${Number(batch.answered || 0)}/${Number(batch.total)}`);
   }
   if (batch.status === "submitted") {
     pieces.push(`提交：${fmt(batch.submitted_at)}`);
@@ -67,7 +67,7 @@ function renderBatchAction(task, batch) {
     }
     return `<a class="btn" href="/result/${attemptId}">查看完成情况</a>`;
   }
-  const label = status === "in_progress" ? "继续判读" : "开始判读";
+  const label = status === "in_progress" ? "继续当前批次" : "开始本批次";
   return `
     <button
       class="btn btn-primary"
@@ -76,6 +76,38 @@ function renderBatchAction(task, batch) {
       data-code="${escapeHtml(task.code)}"
       data-batch-index="${Number(batch.batch_index || 0)}"
     >${label}</button>`;
+}
+
+function renderTaskProgress(task) {
+  const batches = Array.isArray(task.batches) ? task.batches : [];
+  const total = batches.reduce((sum, batch) => sum + Number(batch.total || 0), 0);
+  const answered = batches.reduce((sum, batch) => sum + Number(batch.answered || 0), 0);
+  const completed = batches.filter((batch) => batch.status === "submitted").length;
+  const percent = total
+    ? Math.round(batches.reduce((sum, batch) => {
+      const batchTotal = Number(batch.total || 0);
+      const fallback = batchTotal ? (Number(batch.answered || 0) / batchTotal) * 100 : 0;
+      return sum + (Number(batch.progress_percent ?? fallback) * batchTotal);
+    }, 0) / total)
+    : 0;
+  const active = batches.find((batch) => batch.status === "in_progress");
+  const next = batches.find((batch) => batch.status === "not_started");
+  const actionBatch = active || next;
+  const action = actionBatch
+    ? `<button class="btn btn-primary" type="button" data-action="start-batch" data-code="${escapeHtml(task.code)}" data-batch-index="${Number(actionBatch.batch_index || 0)}">${active ? "继续当前批次" : "开始下一批"}</button>`
+    : "";
+
+  return `
+    <div class="task-progress-summary">
+      <div class="task-progress-copy">
+        <span>整体进度</span>
+        <strong>${completed}/${batches.length} 批 · ${answered}/${total} 题</strong>
+      </div>
+      <div class="task-progress-track" role="progressbar" aria-label="${escapeHtml(task.name)}整体进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+        <div class="task-progress-fill" style="width:${percent}%"></div>
+      </div>
+      ${action ? `<div class="task-progress-action">${action}</div>` : ""}
+    </div>`;
 }
 
 function renderBatchList(task) {
@@ -125,6 +157,7 @@ function renderTaskCard(task) {
       </div>
       ${task.description ? `<p class="brand-copy">${escapeHtml(task.description)}</p>` : ""}
       <p class="task-meta">判读选项：${answerOptions.map(escapeHtml).join(" · ")}</p>
+      ${hasBatchView ? renderTaskProgress(task) : ""}
       ${taskAction}
     </article>`;
 }
@@ -132,7 +165,7 @@ function renderTaskCard(task) {
 async function renderTasks() {
   const root = $("tasks-root");
   try {
-    const tasks = await apiGet("/api/tasks");
+    const tasks = (await apiGet("/api/tasks")).filter((task) => task.is_published);
     if (!tasks.length) {
       root.innerHTML = `<p class="brand-copy">暂无研究任务。</p>`;
       return;
@@ -144,7 +177,6 @@ async function renderTasks() {
     root.innerHTML = withBatches.map(renderTaskCard).join("");
     root.querySelectorAll("button[data-action='start-task']").forEach((btn) => {
       btn.addEventListener("click", () => startAttempt(btn.dataset.code));
-      if (btn.textContent.includes("草稿")) btn.disabled = true;
     });
     root.querySelectorAll("button[data-action='start-batch']").forEach((btn) => {
       btn.addEventListener("click", () => startAttempt(btn.dataset.code, btn.dataset.batchIndex));

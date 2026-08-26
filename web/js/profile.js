@@ -1,5 +1,6 @@
 // 全站资料补填：不完整时注入弹窗并阻塞，直到 PATCH /api/me 成功。
 import { apiPatch, fetchMe } from "./api.js";
+import { bindHospitalSuggest } from "./hospitals.js";
 import {
   bindCareerStageField,
   CAREER_STAGE_OPTIONS,
@@ -30,7 +31,7 @@ const PROFILE_MODAL_HTML = `
         </label>
         <label class="field">
           <span>工作医院 *</span>
-          <input id="p-work-hospital" name="work_hospital" type="text" required maxlength="256" placeholder="例如：北京协和医院">
+          <input id="p-work-hospital" name="work_hospital" type="text" required maxlength="256" list="hospital-suggest" placeholder="例如：北京协和医院">
         </label>
         <label class="field">
           <span>医师职称 *</span>
@@ -80,6 +81,7 @@ function ensureProfileModalDom() {
       otherInputId: "p-career-other",
     });
     careerFieldBound = true;
+    bindHospitalSuggest("p-work-hospital");
   }
 }
 
