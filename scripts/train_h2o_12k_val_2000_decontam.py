@@ -19,7 +19,7 @@ FNA = Path(r"D:\Desktop\项目\FNA")
 SCORE = FNA / "所有的评分数据"
 MERGED = ROOT / ".tmp" / "rescore_45dim" / "merged_features_for_gbm.csv"
 OUT_JSON = ROOT / ".tmp" / "ai_2000_metrics_h2o_retrain_decontam.json"
-OUT_XLSX = ROOT / "output" / "AI_2000_metrics_h2o_retrain_decontam.xlsx"
+OUT_XLSX = ROOT / "output" / "physician_metrics" / "AI_2000_metrics_h2o_retrain_decontam.xlsx"
 OUT_DIR = ROOT / ".tmp" / "h2o_retrain_12k_decontam"
 MODEL_DIR = OUT_DIR / "model"
 

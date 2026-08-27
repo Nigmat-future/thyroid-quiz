@@ -1,0 +1,139 @@
+- generic [ref=f4e1]:
+  - banner [ref=f4e2]:
+    - generic [ref=f4e3]:
+      - paragraph [ref=f4e4]: 图像判读中 · verify
+      - heading "验证任务" [level=1] [ref=f4e5]
+    - navigation [ref=f4e6]:
+      - link "← 返回任务列表（自动保存）" [ref=f4e7] [cursor=pointer]:
+        - /url: /
+  - main [ref=f4e8]:
+    - complementary [ref=f4e9]:
+      - generic [ref=f4e10]:
+        - generic [ref=f4e11]:
+          - paragraph [ref=f4e12]: 判读概况
+          - heading "进度" [level=2] [ref=f4e13]
+        - generic [ref=f4e14]:
+          - generic [ref=f4e15]: 已保存
+          - generic [ref=f4e16]: 已保存于 00:04:58
+          - generic [ref=f4e17]: 待同步 0 题
+      - generic [ref=f4e18]:
+        - generic [ref=f4e19]:
+          - generic [ref=f4e20]: 已评估
+          - strong [ref=f4e21]: "3"
+        - generic [ref=f4e22]:
+          - generic [ref=f4e23]: 总题数
+          - strong [ref=f4e24]: "3"
+        - generic [ref=f4e25]:
+          - generic [ref=f4e26]: 复查
+          - strong [ref=f4e27]: "0"
+        - generic [ref=f4e28]:
+          - generic [ref=f4e29]: 批次
+          - strong [ref=f4e30]: 1 / 1
+      - generic [ref=f4e32]:
+        - generic [ref=f4e33]: 当前进度
+        - strong [ref=f4e34]: 3 / 3
+      - generic [ref=f4e36]:
+        - generic [ref=f4e37]:
+          - heading "图像导航" [level=3] [ref=f4e38]
+          - generic [ref=f4e39]: 已评估 3 / 3
+        - generic [ref=f4e40]:
+          - generic [ref=f4e432]:
+            - generic [ref=f4e433]:
+              - generic [ref=f4e434]: 待作答
+              - strong [ref=f4e435]: "0"
+            - generic [ref=f4e436]: 无
+          - generic [ref=f4e438]:
+            - generic [ref=f4e439]:
+              - generic [ref=f4e440]: 已作答
+              - strong [ref=f4e441]: "3"
+            - generic [ref=f4e442]:
+              - button "1" [ref=f4e443] [cursor=pointer]
+              - button "2" [ref=f4e444] [cursor=pointer]
+              - button "3" [ref=f4e445] [cursor=pointer]
+          - generic [ref=f4e446]:
+            - generic [ref=f4e447]:
+              - generic [ref=f4e448]: 复查
+              - strong [ref=f4e449]: "0"
+            - generic [ref=f4e450]: 无
+        - paragraph [ref=f4e61]: 按判读状态分组；数字键 1-5 选择等级，左右箭头切换图像。首次选择后会自动进入下一题。
+    - generic [ref=f4e62]:
+      - article [ref=f4e63]:
+        - generic [ref=f4e64]:
+          - generic [ref=f4e65]:
+            - paragraph [ref=f4e66]: 第 3 / 3 题
+            - 'heading "题号 #3" [level=2] [ref=f4e376]'
+          - button "标记复查" [ref=f4e68] [cursor=pointer]
+        - generic [ref=f4e69]:
+          - generic [ref=f4e70]:
+            - generic [ref=f4e71]: 题号
+            - strong [ref=f4e72]: "3"
+          - generic [ref=f4e73]:
+            - generic [ref=f4e74]: 批内位置
+            - strong [ref=f4e75]: 3 / 3
+          - generic [ref=f4e76]:
+            - generic [ref=f4e77]: 保存状态
+            - strong [ref=f4e78]: 已保存
+          - generic [ref=f4e79]:
+            - generic [ref=f4e80]: 本题用时
+            - strong [ref=f4e81]: 1分23秒
+        - button [ref=f4e84]:
+          - img "超声图像" [ref=f4e85]
+        - group "图像反馈" [ref=f4e86]:
+          - button "图片不清晰" [pressed] [ref=f4e87] [cursor=pointer]
+          - button "图片有误" [ref=f4e88] [cursor=pointer]
+        - generic [ref=f4e89]:
+          - generic [ref=f4e90]:
+            - generic [ref=f4e91]:
+              - paragraph [ref=f4e92]: 五级判读量表
+              - heading "请选择与图像特征最一致的判读等级" [level=3] [ref=f4e93]
+            - generic [ref=f4e94]: 快捷键 1-5
+          - generic [ref=f4e95]:
+            - generic [ref=f4e377] [cursor=pointer]:
+              - generic [ref=f4e378]: "1"
+              - generic [ref=f4e379]: 确定不是癌
+            - generic [ref=f4e380] [cursor=pointer]:
+              - generic [ref=f4e381]: "2"
+              - generic [ref=f4e382]: 倾向不是癌
+            - generic [ref=f4e383] [cursor=pointer]:
+              - generic [ref=f4e384]: "3"
+              - generic [ref=f4e385]: 不确定
+            - generic [ref=f4e386] [cursor=pointer]:
+              - generic [ref=f4e387]: "4"
+              - generic [ref=f4e388]: 倾向是癌
+            - generic [ref=f4e389] [cursor=pointer]:
+              - generic [ref=f4e390]: "5"
+              - generic [ref=f4e391]: 确定是癌
+        - generic [ref=f4e111]:
+          - generic [ref=f4e112]: 备注
+          - textbox "备注" [ref=f4e113]:
+            - /placeholder: 可记录超声征象、判读依据或不确定因素
+        - paragraph [ref=f4e114]
+      - generic [ref=f4e115]:
+        - button "上一题" [ref=f4e116] [cursor=pointer]
+        - button "立即保存" [ref=f4e117] [cursor=pointer]
+        - button "下一题" [disabled] [ref=f4e118]
+        - button "提交本次评估" [active] [ref=f4e119] [cursor=pointer]
+  - dialog [ref=f4e452]:
+    - generic [ref=f4e453]:
+      - generic [ref=f4e455]:
+        - paragraph [ref=f4e456]: 提交前质控
+        - heading "确认提交判读结果" [level=2] [ref=f4e457]
+      - generic [ref=f4e458]:
+        - generic [ref=f4e459]:
+          - generic [ref=f4e460]: 已评估
+          - strong [ref=f4e461]: "3"
+        - generic [ref=f4e462]:
+          - generic [ref=f4e463]: 未答
+          - strong [ref=f4e464]: "0"
+        - generic [ref=f4e465]:
+          - generic [ref=f4e466]: 复查
+          - strong [ref=f4e467]: "0"
+        - generic [ref=f4e468]:
+          - generic [ref=f4e469]: 累计用时
+          - strong [ref=f4e470]: 2分11秒
+      - generic [ref=f4e472]:
+        - heading "已标记复查" [level=3] [ref=f4e473]
+        - paragraph [ref=f4e474]: 无复查标记。
+      - generic [ref=f4e475]:
+        - button "返回检查" [ref=f4e476] [cursor=pointer]
+        - button "确认提交" [ref=f4e477] [cursor=pointer]

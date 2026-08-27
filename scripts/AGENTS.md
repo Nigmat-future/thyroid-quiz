@@ -15,6 +15,27 @@
 | 论文绘图 | `pub_plot_figures.py`, `plot_*`, `thyrfig_*` | 结构化指标 | png/svg/pdf/tiff |
 | 集成交付 | `integrated/`, `merge_*`, `translate_*` | 已生成图表/PDF | 组合 PDF、翻译版和预览 |
 
+
+完整清单（输入快照、是否终稿、本轮归位）见 `docs/FIGURE-CATALOG.md`。
+
+## 主题 → 入口 → 输出
+
+| 主题 | 入口 | 输出 |
+|---|---|---|
+| 医生分层主文/补材 | `pub_stratified_analysis.py`（调 `pub_plot_figures.py`）；`merge_pub_figures.py`；`pub_eda_ext_difficulty_time_learning.py` | `output/pub/`，`supplementary/`，`eda_ext/` |
+| 分层审稿变体 | `plot_center_forest_polished.py`；`plot_figure2_hospital_tier3.py`；`plot_figure2_region_extended.py` | `output/pub/` 变体与 `pub/review/` |
+| 专家团主文 | `thyrfig_nature_strength.py`；`thyrfig_figure5_composite.py` | `output/nature_strength/`（QA 在 `archive/`） |
+| 组会修订 | `revise_group_meeting_figures.py` | `output/group_meeting_revision/`；内嵌 `pub/` 是待确认副本，不删 |
+| 集成故事图 | `analyze_ai_doctor_assistance.py`；`build_expert_stack.py`；`thyrfig_*.py`；`merge_thyropada_integrated_pdf.py` | `output/integrated/` |
+| 探索图集 | `explore_*.py`；`merge_exploration_figures.py` | `output/exploration/` |
+| 共识可视化 | `consensus_ai_viz/run_all.py` | `output/consensus_ai_viz/` |
+| AI–团队加料 | `ai_team_enriched/run_all.py` | `output/ai_team_enriched/` |
+| 医生/AI 活表 | `export_physician_comparison_excels.py`；`merge_ai_doctor_comparison.py`；`eval_ai_2000_from_prod.py`；`polish_physician_metrics_cn_nature.py`；`build_physician_metrics_en_xlsx.py` | `output/physician_metrics/` |
+| 生产 EDA | `prod_eda_nature.py` | `output/eda/` |
+| 答题进展/名册快照 | 无脚本 | `output/snapshots/` |
+| 四人叠图 | `plot_stack_four_nature.py` 等 | `output/stack_four_nature/`（当前无落盘） |
+
+
 ## 工作规则
 
 - 先找同名测试；多数研究脚本在 `tests/test_<script>.py` 有布局、指标或口径约束。

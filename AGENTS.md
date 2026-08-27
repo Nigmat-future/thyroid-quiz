@@ -37,7 +37,7 @@ output/, artifacts/  科研输出、最终图表和视觉验收产物
 | 前端首页/答题/结果 | `web/index.html`, `web/quiz.html`, `web/result.html` | 对应 `web/js/*.js`, `web/styles.css` | `tests/test_ux_improvements.py`, `tests/test_quiz_image_preload.py` |
 | 数据库结构变化 | `app/models.py` | `alembic/versions/` | 受影响业务测试 |
 | 医生与 AI 对比 | `scripts/` 相应 `analyze_*`, `compare_*`, `thyrfig_*` | `data/`, `.tmp/`, `output/` | 同名 `tests/test_*.py` |
-| 论文图表与分层分析 | `scripts/pub_*.py`, `scripts/plot_*.py` | `scripts/integrated/`, `output/pub/` | `tests/test_pub_*.py`, `tests/test_*figure*.py` |
+| 论文图表与分层分析 | `docs/FIGURE-CATALOG.md` | `scripts/pub_*.py`, `scripts/plot_*.py`, `output/pub/` | `tests/test_pub_*.py`, `tests/test_*figure*.py` |
 | 部署与恢复 | `DEPLOY.md`, `Dockerfile` | `scripts/restore_data.py`, `railway.json`, `fly.toml` | `tests/test_restore_data.py` |
 
 ## 局部知识
@@ -48,6 +48,7 @@ output/, artifacts/  科研输出、最终图表和视觉验收产物
 - 测试：`tests/AGENTS.md`
 - 总体图谱：`docs/PROJECT-MAP.md`
 - 文件治理：`docs/FILE-GOVERNANCE.md`
+- 图/Excel/脚本清单：`docs/FIGURE-CATALOG.md`
 
 ## 项目约定
 

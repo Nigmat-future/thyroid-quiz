@@ -1,0 +1,34 @@
+- main [ref=f3e2]:
+  - generic [ref=f3e3]:
+    - paragraph [ref=f3e4]: 研究账号
+    - heading "重置密码" [level=1] [ref=f3e5]
+    - paragraph [ref=f3e6]: 请填写注册时的用户名、真名和工作医院。核对通过后即可设置新密码并登录。
+    - generic [ref=f3e7]:
+      - generic [ref=f3e8]:
+        - generic [ref=f3e9]: 用户名 *
+        - textbox "用户名 *" [ref=f3e10]:
+          - /placeholder: 3-32 位字母数字下划线
+      - generic [ref=f3e11]:
+        - generic [ref=f3e12]: 真名 *
+        - textbox "真名 *" [ref=f3e13]:
+          - /placeholder: 例如：张三
+      - generic [ref=f3e14]:
+        - generic [ref=f3e15]: 工作医院 *
+        - combobox "工作医院 * 须与注册时填写的医院全称一致。" [ref=f3e16]
+        - generic [ref=f3e17]: 须与注册时填写的医院全称一致。
+      - generic [ref=f3e18]:
+        - generic [ref=f3e19]: 新密码 *
+        - textbox "新密码 *" [ref=f3e20]
+      - generic [ref=f3e21]:
+        - generic [ref=f3e22]: 确认新密码 *
+        - textbox "确认新密码 *" [ref=f3e23]
+      - button "重置并登录" [ref=f3e25] [cursor=pointer]
+      - paragraph [ref=f3e26]
+    - paragraph [ref=f3e27]:
+      - text: 想起密码了？
+      - link "返回登录" [ref=f3e28] [cursor=pointer]:
+        - /url: /login
+    - paragraph [ref=f3e29]:
+      - text: 还没有账号？
+      - link "注册账号" [ref=f3e30] [cursor=pointer]:
+        - /url: /register

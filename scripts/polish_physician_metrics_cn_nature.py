@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["openpyxl"]
 # ///
-"""Nature-style polish for output/答题情况_四表合并.xlsx (Chinese)."""
+"""Nature-style polish for output/physician_metrics/答题情况_四表合并.xlsx (Chinese)."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -13,8 +13,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "output" / "答题情况_四表合并.xlsx"
-OUT = ROOT / "output" / "答题情况_四表合并.xlsx"
+SRC = ROOT / "output" / "physician_metrics" / "答题情况_四表合并.xlsx"
+OUT = ROOT / "output" / "physician_metrics" / "答题情况_四表合并.xlsx"
 
 # Nature-like palette: restrained, print-first
 INK = "111111"
@@ -346,6 +346,7 @@ def polish() -> None:
                 )
 
 
+    OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)
     print(f"[ok] {OUT}")
     print("sheets:", wb.sheetnames)

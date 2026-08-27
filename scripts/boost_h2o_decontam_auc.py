@@ -25,7 +25,7 @@ SCORE = FNA / "所有的评分数据"
 MERGED = ROOT / ".tmp" / "rescore_45dim" / "merged_features_for_gbm.csv"
 OLD_MODEL = FNA / "models" / "GBM_grid_1_AutoML_1_20251209_00134_model_61"
 OUT_JSON = ROOT / ".tmp" / "ai_2000_metrics_h2o_boosted.json"
-OUT_XLSX = ROOT / "output" / "AI_2000_metrics_h2o_boosted.xlsx"
+OUT_XLSX = ROOT / "output" / "physician_metrics" / "AI_2000_metrics_h2o_boosted.xlsx"
 OUT_DIR = ROOT / ".tmp" / "h2o_retrain_boosted"
 MODEL_DIR = OUT_DIR / "model"
 

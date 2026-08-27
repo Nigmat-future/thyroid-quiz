@@ -21,7 +21,7 @@ SCORE = FNA / "所有的评分数据"
 MERGED = ROOT / ".tmp" / "rescore_45dim" / "merged_features_for_gbm.csv"
 OUT_DIR = ROOT / ".tmp" / "h2o_retrain_12k"
 OUT_JSON = ROOT / ".tmp" / "ai_2000_metrics_h2o_retrain.json"
-OUT_XLSX = ROOT / "output" / "AI_2000_metrics_h2o_retrain.xlsx"
+OUT_XLSX = ROOT / "output" / "physician_metrics" / "AI_2000_metrics_h2o_retrain.xlsx"
 MODEL_DIR = OUT_DIR / "model"
 
 CENTER_SCORE_FILES = {

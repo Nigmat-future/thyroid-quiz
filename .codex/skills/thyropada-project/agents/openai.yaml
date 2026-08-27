@@ -1,0 +1,4 @@
+interface:
+  display_name: "ThyroPADA 项目导航"
+  short_description: "在本项目中定位甲状腺Web代码、测试、科研流程和受保护数据"
+  default_prompt: "Use $thyropada-project to read the project map before handling this ThyroPADA task."

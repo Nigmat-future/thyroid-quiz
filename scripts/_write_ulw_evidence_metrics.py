@@ -9,7 +9,7 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 EV = ROOT / ".omo" / "ulw-loop" / "prod-metrics-excel-20260711" / "evidence"
-OUT = ROOT / "output"
+OUT = ROOT / "output" / "physician_metrics"
 
 
 def data_rows(path: Path) -> list[tuple]:

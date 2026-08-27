@@ -40,7 +40,7 @@ from app.services.stratification import (
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / ".tmp" / "auc_curve_points.json"
 USERS_PATH = ROOT / ".tmp" / "prod_users.json"
-OUT_DIR = ROOT / "output"
+OUT_DIR = ROOT / "output" / "eda"
 MIN_PHYSICIAN_N = 50
 
 SCORE_TO_ANSWER = {

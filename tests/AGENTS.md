@@ -18,6 +18,7 @@
 | 数据恢复/初始化 | `test_restore_data.py`, `test_seed_fna_task.py` |
 | 科研统计 | 对应 `test_pub_*.py`, `test_explore_*.py`, `test_expert_*.py` |
 | 图表与 PDF | 对应 `test_*figure*.py`, `test_merge_*.py`, `test_thyrfig_*.py` |
+| 科研输出目录 | `test_research_output_paths.py` |
 | 前端行为 | `test_ux_improvements.py`, `test_quiz_image_preload.py` |
 
 ## 编写约定

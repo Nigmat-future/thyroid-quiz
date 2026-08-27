@@ -18,8 +18,8 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "output" / "答题情况_四表合并.xlsx"
-OUT = ROOT / "output" / "physician_metrics_combined_en.xlsx"
+SRC = ROOT / "output" / "physician_metrics" / "答题情况_四表合并.xlsx"
+OUT = ROOT / "output" / "physician_metrics" / "physician_metrics_combined_en.xlsx"
 NAME_KEY = ROOT / ".tmp" / "physician_metrics_en_name_key.csv"
 HOSP_KEY = ROOT / ".tmp" / "physician_metrics_en_hospital_key.csv"
 

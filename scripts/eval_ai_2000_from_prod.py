@@ -27,7 +27,7 @@ ANSWERS_CANDIDATES = [
 ]
 FEEDBACK_QIDS = ROOT / ".tmp" / "feedback_question_ids.json"
 OUT_JSON = ROOT / ".tmp" / "ai_2000_metrics.json"
-OUT_XLSX = ROOT / "output" / "AI_2000_metrics.xlsx"
+OUT_XLSX = ROOT / "output" / "physician_metrics" / "AI_2000_metrics.xlsx"
 OUT_MATCHED = ROOT / ".tmp" / "ai_2000_matched_scores.csv"
 
 FNA = Path(r"D:\Desktop\项目\FNA")

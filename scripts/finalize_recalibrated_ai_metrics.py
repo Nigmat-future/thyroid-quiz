@@ -21,7 +21,7 @@ from sklearn.preprocessing import StandardScaler
 ROOT = Path(__file__).resolve().parents[1]
 MERGED = ROOT / ".tmp" / "rescore_45dim" / "merged_features_for_gbm.csv"
 OUT_JSON = ROOT / ".tmp" / "ai_2000_metrics_recalibrated.json"
-OUT_XLSX = ROOT / "output" / "AI_2000_metrics_recalibrated.xlsx"
+OUT_XLSX = ROOT / "output" / "physician_metrics" / "AI_2000_metrics_recalibrated.xlsx"
 
 GBM36 = [
     "a1", "a3", "a4", "a5", "a6", "a7", "a10", "a11", "a12", "a13", "a14", "a15", "a16",

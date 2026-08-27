@@ -15,7 +15,7 @@ SCORE = FNA / "所有的评分数据"
 MODEL_SRC = FNA / "models" / "GBM_grid_1_AutoML_1_20251209_00134_model_61"
 ANSWERS = ROOT / ".tmp" / "answers_dl.csv"
 OUT_JSON = ROOT / ".tmp" / "ai_2000_metrics_honest.json"
-OUT_XLSX = ROOT / "output" / "AI_2000_metrics_honest.xlsx"
+OUT_XLSX = ROOT / "output" / "physician_metrics" / "AI_2000_metrics_honest.xlsx"
 FEATS = [f"a{i}" for i in range(1, 17)] + [f"b{i}" for i in range(1, 17)] + [f"e{i}" for i in range(1, 14)]
 
 CENTER_SCORE_FILES = {

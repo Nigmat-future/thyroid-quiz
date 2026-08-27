@@ -76,6 +76,7 @@ flowchart LR
 | 医生分层分析 | `scripts/pub_stratified_analysis.py` | `app/services/pub_strat_stats.py` | `tests/test_pub_stratified_analysis.py`, `tests/test_pub_strat_stats.py` | `output/pub/` |
 | EDA 与学习曲线 | `scripts/prod_eda_nature.py` | `scripts/pub_eda_ext_*.py`, `scripts/explore_*.py` | `tests/test_pub_eda_ext_figure_layout.py`, `tests/test_explore_*.py` | `output/exploration/` |
 | 论文主图 | `scripts/pub_plot_figures.py` | `scripts/plot_*.py`, `scripts/thyrfig_*.py` | `tests/test_pub_plot_figures.py`, `tests/test_thyrfig_*.py` | `output/pub/`, `output/nature_strength*/` |
+| 图、Excel、画图脚本 | `docs/FIGURE-CATALOG.md` | `scripts/AGENTS.md` | 对应 `tests/test_pub_*`、`test_thyrfig_*` | `output/<主题>/` |
 | 合并与翻译 PDF | `scripts/merge_*.py` | `scripts/integrated/`, `scripts/translate_*.py` | `tests/test_merge_*.py`, `tests/test_figure_pdf_translation.py` | 组合 PDF/预览 |
 | Railway/Fly 部署 | `DEPLOY.md`, `Dockerfile` | `railway.json`, `fly.toml`, `scripts/restore_data.py` | `tests/test_restore_data.py` | 持久卷 data/storage |
 | 本地清理 | `docs/FILE-GOVERNANCE.md` | `.gitignore`, 清理候选清单 | 路径/体积/Git 状态检查 | 不直接删除受保护内容 |
@@ -83,7 +84,8 @@ flowchart LR
 ## 阅读顺序
 
 1. 根 `AGENTS.md`：确定范围、安全边界和任务入口。
-2. 对应目录 `AGENTS.md`：读取局部约定。
-3. 本图谱的任务路由行：打开实现与测试。
-4. 修改前检查 `git status --short`；修改后运行最小相关测试，再扩大验证。
+2. `docs/FIGURE-CATALOG.md`：图/Excel/脚本对应与终稿判定。
+3. 对应目录 `AGENTS.md`：读取局部约定。
+4. 本图谱的任务路由行：打开实现与测试。
+5. 修改前检查 `git status --short`；修改后运行最小相关测试，再扩大验证。
 

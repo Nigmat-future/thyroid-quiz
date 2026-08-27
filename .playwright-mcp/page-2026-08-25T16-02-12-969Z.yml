@@ -1,0 +1,20 @@
+- main [ref=f2e2]:
+  - generic [ref=f2e3]:
+    - paragraph [ref=f2e4]: 研究账号登录
+    - heading "登录" [level=1] [ref=f2e5]
+    - paragraph [ref=f2e6]: 使用项目账号进入工作台。
+    - generic [ref=f2e7]:
+      - generic [ref=f2e8]:
+        - generic [ref=f2e9]: 用户名
+        - textbox "用户名" [ref=f2e10]:
+          - /placeholder: 字母数字下划线
+      - generic [ref=f2e11]:
+        - generic [ref=f2e12]: 密码
+        - textbox "密码" [ref=f2e13]
+      - button "登录" [ref=f2e15] [cursor=pointer]
+      - paragraph [ref=f2e16]
+    - paragraph [ref=f2e17]:
+      - text: 还没有账号？
+      - link "注册账号" [ref=f2e18] [cursor=pointer]:
+        - /url: /register
+    - paragraph [ref=f2e19]: 忘记密码？请联系课题管理员，告知用户名或「真名 + 医院」，管理员可在后台重置。

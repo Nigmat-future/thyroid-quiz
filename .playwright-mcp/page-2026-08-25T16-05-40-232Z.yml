@@ -1,0 +1,54 @@
+- generic [active] [ref=f6e1]:
+  - banner [ref=f6e2]:
+    - generic [ref=f6e3]:
+      - paragraph [ref=f6e4]: ThyroPADA
+      - heading "甲状腺病理判读工作台" [level=1] [ref=f6e5]
+      - paragraph [ref=f6e6]: 进入研究任务、继续判读进度，或查看已提交记录。
+  - main [ref=f6e7]:
+    - generic [ref=f6e10]:
+      - generic [ref=f6e11]:
+        - paragraph [ref=f6e12]: 已登录
+        - heading "验证医生 判读者" [level=2] [ref=f6e13]:
+          - text: 验证医生
+          - generic [ref=f6e14]: 判读者
+        - paragraph [ref=f6e15]:
+          - text: 用户名：
+          - code [ref=f6e16]: verifydoc
+        - paragraph [ref=f6e17]: 工作医院：验证医院 · 职称：主治医师 · 身份：已入职大夫 · 执业资格后：5 年
+      - button "退出登录" [ref=f6e19] [cursor=pointer]
+    - generic [ref=f6e20]:
+      - generic [ref=f6e21]:
+        - generic [ref=f6e23]:
+          - paragraph [ref=f6e24]: 研究任务
+          - heading "可判读任务" [level=2] [ref=f6e25]
+        - article [ref=f6e27]:
+          - generic [ref=f6e28]:
+            - generic [ref=f6e29]:
+              - paragraph [ref=f6e30]: verify
+              - heading "验证任务" [level=3] [ref=f6e31]
+            - generic [ref=f6e32]: 已发布
+          - paragraph [ref=f6e33]: 判读选项：确定不是癌 · 倾向不是癌 · 不确定 · 倾向是癌 · 确定是癌
+          - button "开始 / 续读" [ref=f6e35] [cursor=pointer]
+      - generic [ref=f6e36]:
+        - generic [ref=f6e38]:
+          - paragraph [ref=f6e39]: 我的判读
+          - heading "最近记录" [level=2] [ref=f6e40]
+        - table [ref=f6e42]:
+          - rowgroup [ref=f6e43]:
+            - row [ref=f6e44]:
+              - columnheader "研究任务" [ref=f6e45]
+              - columnheader "状态" [ref=f6e46]
+              - columnheader "完成度" [ref=f6e47]
+              - columnheader "开始" [ref=f6e48]
+              - columnheader "提交" [ref=f6e49]
+              - columnheader [ref=f6e50]
+          - rowgroup [ref=f6e51]:
+            - row [ref=f6e52]:
+              - cell "验证任务" [ref=f6e53]
+              - cell "已提交" [ref=f6e54]
+              - cell "3/3 (100.0%)" [ref=f6e56]
+              - cell "2026/8/25 16:02:38" [ref=f6e57]
+              - cell "2026/8/25 16:05:09" [ref=f6e58]
+              - cell [ref=f6e59]:
+                - link "查看完成情况" [ref=f6e60] [cursor=pointer]:
+                  - /url: /result/1

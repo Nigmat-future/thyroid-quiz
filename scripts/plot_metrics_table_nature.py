@@ -19,7 +19,7 @@ from app.services.reader_identity import merge_auc_curve_users
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / ".tmp" / "auc_curve_points.json"
 USERS_PATH = ROOT / ".tmp" / "prod_users.json"
-OUT_DIR = ROOT / "output"
+OUT_DIR = ROOT / "output" / "physician_metrics"
 MIN_ANSWERED = 50
 # 生产已按 batch 去重；不再排除 attempt（旧规则曾误删 997 唯一的第 5 批 id=32）
 EXCLUDED_ATTEMPTS: set[tuple[str, int]] = set()

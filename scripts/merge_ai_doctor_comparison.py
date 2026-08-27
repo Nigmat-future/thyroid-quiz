@@ -23,14 +23,15 @@ from app.services.fna import (
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "output"
+METRICS_DIR = OUT / "physician_metrics"
 AI_BOOSTED = ROOT / ".tmp" / "ai_2000_metrics_h2o_boosted.json"
-DOC_FULL = OUT / "答题情况_全量_Ngt50.xlsx"
-DOC_NOFB = OUT / "答题情况_排除反馈图_Ngt50.xlsx"
-DOC_BIN = OUT / "答题情况_二分类_Ngt50.xlsx"
+DOC_FULL = METRICS_DIR / "答题情况_全量_Ngt50.xlsx"
+DOC_NOFB = METRICS_DIR / "答题情况_排除反馈图_Ngt50.xlsx"
+DOC_BIN = METRICS_DIR / "答题情况_二分类_Ngt50.xlsx"
 EXPERT_STACK_SCORES = OUT / "integrated" / "expert_stack_oof_scores.csv"
-OUT_XLSX = OUT / "三种情况指标对比.xlsx"
+OUT_XLSX = METRICS_DIR / "三种情况指标对比.xlsx"
 OUT_AI_JSON = ROOT / ".tmp" / "ai_2000_metrics_bal_gbm45.json"
-OUT_AI_XLSX = OUT / "AI_2000_metrics.xlsx"
+OUT_AI_XLSX = METRICS_DIR / "AI_2000_metrics.xlsx"
 
 HEADERS = ["姓名", "职称", "工作年限", "单位", "N", "准确率", "AUC", "敏感度", "特异度", "PPV", "NPV", "不确定题数"]
 EXPERT_PANEL = ("赵华", "霍媛媛", "袁莉", "范萍")

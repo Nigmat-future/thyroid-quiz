@@ -26,7 +26,7 @@ OUT_DIR = ROOT / ".tmp" / "rescore_45dim"
 CHECKPOINT = OUT_DIR / "results.jsonl"
 SCORES_CSV = OUT_DIR / "rescored_features.csv"
 MERGED_CSV = OUT_DIR / "merged_features_for_gbm.csv"
-OUT_METRICS = ROOT / "output" / "AI_2000_metrics_rescored.xlsx"
+OUT_METRICS = ROOT / "output" / "physician_metrics" / "AI_2000_metrics_rescored.xlsx"
 OUT_JSON = ROOT / ".tmp" / "ai_2000_metrics_rescored.json"
 CHONGQING = "重庆"
 

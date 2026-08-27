@@ -1,0 +1,36 @@
+- generic [active] [ref=f3e1]:
+  - banner [ref=f3e2]:
+    - generic [ref=f3e3]:
+      - paragraph [ref=f3e4]: ThyroPADA
+      - heading "甲状腺病理判读工作台" [level=1] [ref=f3e5]
+      - paragraph [ref=f3e6]: 进入研究任务、继续判读进度，或查看已提交记录。
+  - main [ref=f3e7]:
+    - generic [ref=f3e10]:
+      - generic [ref=f3e11]:
+        - paragraph [ref=f3e12]: 已登录
+        - heading "验证医生 判读者" [level=2] [ref=f3e13]:
+          - text: 验证医生
+          - generic [ref=f3e14]: 判读者
+        - paragraph [ref=f3e15]:
+          - text: 用户名：
+          - code [ref=f3e16]: verifydoc
+        - paragraph [ref=f3e17]: 工作医院：验证医院 · 职称：主治医师 · 身份：已入职大夫 · 执业资格后：5 年
+      - button "退出登录" [ref=f3e19] [cursor=pointer]
+    - generic [ref=f3e20]:
+      - generic [ref=f3e21]:
+        - generic [ref=f3e23]:
+          - paragraph [ref=f3e24]: 研究任务
+          - heading "可判读任务" [level=2] [ref=f3e25]
+        - article [ref=f3e27]:
+          - generic [ref=f3e28]:
+            - generic [ref=f3e29]:
+              - paragraph [ref=f3e30]: verify
+              - heading "验证任务" [level=3] [ref=f3e31]
+            - generic [ref=f3e32]: 已发布
+          - paragraph [ref=f3e33]: 判读选项：确定不是癌 · 倾向不是癌 · 不确定 · 倾向是癌 · 确定是癌
+          - button "开始 / 续读" [ref=f3e35] [cursor=pointer]
+      - generic [ref=f3e36]:
+        - generic [ref=f3e38]:
+          - paragraph [ref=f3e39]: 我的判读
+          - heading "最近记录" [level=2] [ref=f3e40]
+        - paragraph [ref=f3e42]: 还没有判读记录。

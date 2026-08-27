@@ -24,6 +24,7 @@
 - 应用行为、可复用分析逻辑和测试进入源码目录，不放 `.tmp/`。
 - 临时下载、生产快照和一次性中间数据放 `.tmp/<任务名>/`，不要散落根目录。
 - 科研脚本的结构化结果与图表进入 `output/<主题>/`；最终论文交付应有稳定子目录和说明。
+- 运维活表进入 `output/physician_metrics/`；生产 EDA 进入 `output/eda/`；日期快照与人工名册进入 `output/snapshots/`。图/Excel/脚本对应关系见 `docs/FIGURE-CATALOG.md`。
 - UI/图表视觉检查证据进入 `artifacts/<主题>/`。
 - 业务数据库和图片只进入 `data/`、`storage/`，不得复制到源码目录规避忽略规则。
 - 设计与实施记录进入 `docs/`；AI 的稳定项目知识进入 `AGENTS.md` 和 `docs/PROJECT-MAP.md`。
