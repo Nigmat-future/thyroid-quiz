@@ -397,6 +397,32 @@ def test_storage_requires_auth(client: TestClient) -> None:
     assert r.status_code == 401
 
 
+def test_storage_marks_images_private_and_immutable(client: TestClient) -> None:
+    """Cloudflare 忽略 Vary: Cookie，会按 .jpg 把登录可见的图缓存进公有边缘。
+
+    实测线上 `cf-cache-status: HIT` + `Age: 468`，匿名请求也能拿到完整超声图。
+    `private` 让共享缓存不再存它；文件名是内容 sha256，所以浏览器可以永久缓存。
+    """
+    _make_user(client, "auth1", ROLE_AUTHOR)
+    _login(client, "auth1")
+    _create_task(client, code="t1")
+    files = [("files", ("a.png", _png_bytes(12), "image/png"))]
+    r = client.post(
+        "/api/tasks/t1/questions/upload",
+        data={"ground_truths": json.dumps(["良性"])},
+        files=files,
+    )
+    image_url = r.json()[0]["image_url"]
+
+    r = client.get(image_url)
+    assert r.status_code == 200
+    cache_control = r.headers.get("cache-control", "")
+    assert "private" in cache_control, cache_control
+    assert "immutable" in cache_control, cache_control
+    assert "public" not in cache_control, cache_control
+    assert "max-age=31536000" in cache_control, cache_control
+
+
 def test_storage_path_traversal_blocked(client: TestClient) -> None:
     _make_user(client, "auth1", ROLE_AUTHOR)
     _login(client, "auth1")

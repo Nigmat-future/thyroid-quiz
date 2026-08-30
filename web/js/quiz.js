@@ -8,6 +8,7 @@ import {
   saveAttemptStore,
 } from "./attempt_store.js";
 import { preloadNextQuestionImage } from "./image_preload.js";
+import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
 const $ = (id) => document.getElementById(id);
@@ -18,7 +19,7 @@ let currentUser = null;
 let optionsForDisplay = [];
 let answersMap = new Map(); // q_id -> { answer_text, note, review_flag, time_spent_seconds, dirty }
 let currentIdx = 0;
-let saveTimer = null;
+let saveQueue = null;
 let autoAdvanceTimer = null;
 let heartbeatTimer = null;
 let questionEnterAt = Date.now();
@@ -33,6 +34,8 @@ let timePaused = false;
 let sessionModalOpen = false;
 let resolvingSession = false;
 let ignoreOptionClicksUntil = 0;
+let queueState = "idle";
+let queueRetryMs = 0;
 
 const SAVE_DEBOUNCE_MS = 600;
 const AUTO_ADVANCE_MS = 420;
@@ -73,9 +76,18 @@ function ensureAnswer(questionId) {
       review_flag: false,
       time_spent_seconds: 0,
       dirty: false,
+      rev: 0,
     });
   }
   return answersMap.get(questionId);
+}
+
+// 每次本地修改都推进 rev。保存回执只清掉 rev 未变的那些，
+// 否则「请求在途时用户又改了这题」会被回执误标为已保存而丢掉。
+function markDirty(ans) {
+  ans.rev = (ans.rev || 0) + 1;
+  ans.dirty = true;
+  return ans;
 }
 
 function currentQuestion() {
@@ -104,7 +116,7 @@ function accrueCurrentTime() {
     const next = Math.min(MAX_QUESTION_SECONDS, Math.max(0, cur.time_spent_seconds || 0) + elapsed);
     if (next !== cur.time_spent_seconds) {
       cur.time_spent_seconds = next;
-      cur.dirty = true;
+      markDirty(cur);
     }
     questionEnterAt = Date.now();
   }
@@ -173,7 +185,7 @@ function mergeLocalBackup() {
     cur.image_feedback = local.image_feedback || "";
     cur.review_flag = Boolean(local.review_flag);
     cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, local.time_spent_seconds || 0);
-    cur.dirty = true;
+    markDirty(cur);
   }
   return store;
 }
@@ -262,9 +274,11 @@ async function load() {
       review_flag: Boolean(a.review_flag),
       time_spent_seconds: Math.max(0, a.time_spent_seconds || 0),
       dirty: false,
+      rev: 0,
     });
   }
 
+  saveQueue = createQuizSaveQueue();
   const store = mergeLocalBackup();
   $("task-name").textContent = attempt.task_name;
   $("task-eyebrow").textContent = `图像判读中 · ${attempt.task_code}`;
@@ -389,10 +403,7 @@ function renderQuestion(idx) {
   $("review-toggle").setAttribute("aria-pressed", cur.review_flag ? "true" : "false");
   $("review-toggle").textContent = cur.review_flag ? "已标记复查" : "标记复查";
   renderImageFeedback(cur.image_feedback || "");
-  setSaveState(
-    cur.dirty ? (isOffline ? "离线待同步" : "待保存") : (answerHasSavedContent(cur) ? "已保存" : "未保存"),
-    cur.dirty ? (isOffline ? "error" : "muted") : (answerHasSavedContent(cur) ? "success" : "muted"),
-  );
+  refreshSaveState();
 
   const optsEl = $("answer-options");
   optsEl.innerHTML = optionsForDisplay.map((opt, i) => `
@@ -409,7 +420,7 @@ function renderQuestion(idx) {
     cancelAutoAdvance();
     const ans = ensureAnswer(q.id);
     ans.note = $("note-input").value;
-    ans.dirty = true;
+    markDirty(ans);
     persistLocal();
     scheduleSave();
   };
@@ -463,7 +474,7 @@ function chooseAnswer(value) {
   const ans = ensureAnswer(q.id);
   const firstAnswer = !ans.answer_text;
   ans.answer_text = value;
-  ans.dirty = true;
+  markDirty(ans);
   answersMap.set(q.id, ans);
   persistLocal();
 
@@ -474,8 +485,7 @@ function chooseAnswer(value) {
     inp.checked = selected;
     p.classList.toggle("selected", selected);
   });
-  setSaveState("保存中...", "muted");
-  scheduleSave();
+  scheduleSave();   // 状态由队列统一驱动；这里还没开始发请求
   if (highlightUnanswered && answeredCount() === attempt.questions.length) {
     setUnansweredHighlight(false);
     setQuizFeedback("");
@@ -494,13 +504,12 @@ function toggleReview() {
   const q = currentQuestion();
   const ans = ensureAnswer(q.id);
   ans.review_flag = !ans.review_flag;
-  ans.dirty = true;
+  markDirty(ans);
   persistLocal();
   $("review-toggle").classList.toggle("is-on", ans.review_flag);
   $("review-toggle").setAttribute("aria-pressed", ans.review_flag ? "true" : "false");
   $("review-toggle").textContent = ans.review_flag ? "已标记复查" : "标记复查";
-  setSaveState("保存中...", "muted");
-  scheduleSave();
+  scheduleSave();   // 状态由队列统一驱动；这里还没开始发请求
   renderNav();
 }
 
@@ -518,18 +527,20 @@ function toggleImageFeedback(value) {
   const q = currentQuestion();
   const ans = ensureAnswer(q.id);
   ans.image_feedback = ans.image_feedback === value ? "" : value;
-  ans.dirty = true;
+  markDirty(ans);
   persistLocal();
   renderImageFeedback(ans.image_feedback);
-  setSaveState("保存中...", "muted");
-  scheduleSave();
+  scheduleSave();   // 状态由队列统一驱动；这里还没开始发请求
 }
 
-function dirtyAnswerItems() {
+function collectDirtyBatch() {
   const items = [];
+  const revs = new Map();
+  if (!attempt || !attempt.questions.length) return { items, revs };
   for (const q of attempt.questions) {
     const cur = ensureAnswer(q.id);
     if (!cur.dirty) continue;
+    revs.set(q.id, cur.rev || 0);
     items.push({
       question_id: q.id,
       answer_text: cur.answer_text || "",
@@ -539,12 +550,14 @@ function dirtyAnswerItems() {
       time_spent_seconds: Math.max(0, Math.min(MAX_QUESTION_SECONDS, cur.time_spent_seconds || 0)),
     });
   }
-  return items;
+  return { items, revs };
 }
 
-function applySavedSnapshots(snapshots) {
+function applySavedSnapshots(snapshots, batch) {
   for (const saved of snapshots || []) {
     const cur = ensureAnswer(saved.question_id);
+    // 本地在请求在途期间又改过这题 → 保留本地值，继续排队重发。
+    if (batch && (cur.rev || 0) !== batch.revs.get(saved.question_id)) continue;
     cur.answer_text = saved.answer_text || "";
     cur.note = saved.note || "";
     cur.image_feedback = saved.image_feedback || "";
@@ -554,49 +567,92 @@ function applySavedSnapshots(snapshots) {
   }
 }
 
-async function persistDirtyAnswers() {
-  if (!attempt || !attempt.questions.length) return true;
-  const items = dirtyAnswerItems();
-  persistLocal();
-  if (!items.length) return true;
+/**
+ * 同步状态只有一个展示位，队列状态和「当前题是否已答」都想写它。
+ * 规则：只要还有没同步的东西（离线 / 重试 / 待同步），全局状态优先 ——
+ * 否则断网时切到一道已答的题会显示「已保存」，把没同步的事实盖掉。
+ */
+function refreshSaveState() {
+  if (!attempt || !attempt.questions.length) return;
+  const pending = dirtyAnswerCount();
   if (isOffline) {
     setSaveState("离线待同步", "error");
-    updateSaveDetails();
-    return false;
+    return;
   }
-  try {
-    const result = await apiPut(`/api/attempts/${attempt.id}/answers`, { answers: items });
-    applySavedSnapshots(result.answers);
+  if (queueState === "retrying") {
+    setSaveState(`同步失败，${Math.round(queueRetryMs / 1000)} 秒后重试`, "error");
+    return;
+  }
+  if (queueState === "saving") {
+    setSaveState("保存中...", "muted");
+    return;
+  }
+  if (pending > 0) {
+    setSaveState(`待同步 ${pending} 题`, "muted");
+    return;
+  }
+  const cur = ensureAnswer(currentQuestion().id);
+  const saved = answerHasSavedContent(cur);
+  setSaveState(saved ? "已保存" : "未保存", saved ? "success" : "muted");
+}
+
+function renderSaveQueueState(state, detail) {
+  queueState = state;
+  if (state === "retrying") queueRetryMs = detail || 0;
+  if (state === "saved") {
     lastSavedAt = new Date();
-    setSaveState("已保存", "success");
     updateTimeLabel();
     persistLocal();
     renderNav();
-    return true;
-  } catch (e) {
-    if (e.status === 401) {
-      openSessionModal();
-      setSaveState("登录已过期", "error");
-    } else {
-      setSaveState("保存失败：" + e.message, "error");
-    }
-    throw e;
   }
+  refreshSaveState();
+  updateSaveDetails();
 }
 
-async function goTo(idx) {
+function handleSaveError(error) {
+  // 不重试的错误：把队列状态落回 idle，免得之后的 refreshSaveState
+  // 一直显示「保存中...」——那时候其实没有任何请求在跑。
+  if (error?.status === 401) {
+    // 交给重新登录流程；登录成功后会主动 flush，这里不要再退避重试。
+    queueState = "idle";
+    openSessionModal();
+    setSaveState("登录已过期", "error");
+    return false;
+  }
+  if (error?.status === 409) {
+    queueState = "idle";
+    setQuizFeedback("该批次已提交，无法再修改。", "error");
+    setSaveState("已提交", "muted");
+    return false;
+  }
+  return true;
+}
+
+function createQuizSaveQueue() {
+  return createSaveQueue({
+    debounceMs: SAVE_DEBOUNCE_MS,
+    collect: () => {
+      persistLocal();
+      return collectDirtyBatch();
+    },
+    send: (items) => apiPut(`/api/attempts/${attempt.id}/answers`, { answers: items }),
+    commit: (response, batch) => applySavedSnapshots(response?.answers, batch),
+    isOffline: () => isOffline,
+    onState: renderSaveQueueState,
+    onError: handleSaveError,
+  });
+}
+
+// 翻页不再等待网络。渲染立刻发生，保存进队列后台跑 —— 这是「卡」的主因修复点。
+function goTo(idx) {
   if (idx < 0 || idx >= attempt.questions.length || idx === currentIdx) return false;
   cancelAutoAdvance();
   accrueCurrentTime();
   persistLocal();
-  if (!isOffline) {
-    const saved = await flushSave({ includeTime: false });
-    if (!saved) {
-      setQuizFeedback("当前题保存失败，请检查网络后重试，无法切换题目。");
-      return false;
-    }
-  } else {
+  if (isOffline) {
     setSaveState("离线待同步", "error");
+  } else {
+    saveQueue?.flushNow().catch(() => {});
   }
   setQuizFeedback("");
   renderQuestion(idx);
@@ -604,44 +660,44 @@ async function goTo(idx) {
 }
 
 function scheduleSave() {
-  if (saveTimer) clearTimeout(saveTimer);
   persistLocal();
   updateSaveDetails();
-  saveTimer = setTimeout(() => {
-    flushSave({ includeTime: true }).catch((e) => {
-      setQuizFeedback("自动保存失败：" + (e.message || "请检查网络"), "error");
-    });
-  }, SAVE_DEBOUNCE_MS);
+  saveQueue?.schedule();
 }
 
+/**
+ * 阻塞式排空；只在提交前和会话恢复后用。
+ *
+ * flushNow 在有请求在途时会复用那一个 promise，而它可能不包含最新的改动，
+ * 所以这里要循环到真的没有脏数据为止 —— 提交前必须确定全部落库。
+ */
 async function flushAllDirty() {
   if (!attempt || !attempt.questions.length) return true;
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   accrueCurrentTime();
-  try {
-    return await persistDirtyAnswers();
-  } catch {
-    return false;
+  if (!saveQueue) return true;
+  for (let round = 0; round < 3; round += 1) {
+    let ok;
+    try {
+      ok = await saveQueue.flushNow();
+    } catch {
+      return false;
+    }
+    if (!ok) return false;
+    if (dirtyAnswerCount() === 0) return true;
   }
+  return dirtyAnswerCount() === 0;
 }
 
 async function flushSave({ includeTime = false } = {}) {
-  if (!attempt || !attempt.questions.length) return true;
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   if (includeTime) accrueCurrentTime();
-  try {
-    return await persistDirtyAnswers();
-  } catch (e) {
-    setSaveState("保存失败：" + (e.message || "请检查网络"), "error");
-    return false;
-  }
+  return flushAllDirty();
 }
 
 function persistOnLeave() {
   if (!attempt) return;
   accrueCurrentTime();
   persistLocal();
-  const items = dirtyAnswerItems();
+  const { items } = collectDirtyBatch();
   if (!items.length || isOffline) return;
   apiKeepalive("PUT", `/api/attempts/${attempt.id}/answers`, { answers: items });
 }
@@ -795,7 +851,7 @@ function bindControls() {
     accrueCurrentTime();
     persistLocal();
     if (dirtyAnswerCount() > 0 && !isOffline) {
-      persistDirtyAnswers().catch(() => {});
+      saveQueue?.flushNow().catch(() => {});
     }
   }, HEARTBEAT_MS);
 
@@ -960,6 +1016,7 @@ async function doSubmit() {
 
   try {
     await apiPost(`/api/attempts/${attempt.id}/submit`);
+    saveQueue?.stop();
     clearAttemptStore(attempt.id);
     window.location.href = `/result/${attempt.id}`;
   } catch (e) {

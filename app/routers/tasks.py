@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Final
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
@@ -477,8 +478,19 @@ def delete_question(
 
 # ---------- 鉴权图片下发 ----------
 
+# 图片文件名是内容的 sha256，同一 URL 的字节永不变 → 可以让浏览器长期缓存。
+# 必须是 private：Cloudflare 只按 Accept-Encoding 处理 Vary，会忽略我们回的
+# Vary: Cookie，于是按 .jpg 扩展名把登录后才可见的超声图缓存进公有边缘，
+# 匿名请求也能拿到（实测 cf-cache-status: HIT）。private 让共享缓存不再存它。
+IMAGE_CACHE_CONTROL: Final = "private, max-age=31536000, immutable"
+
+
 @storage_router.get("/{image_path:path}")
 def serve_image(image_path: str, _: User = Depends(require_profile_complete)) -> FileResponse:
     """登录用户才能拉图。M2 起替换 StaticFiles 直挂的 /storage。"""
     target = resolve_image_path(image_path)
-    return FileResponse(target, media_type=media_type_of(target))
+    return FileResponse(
+        target,
+        media_type=media_type_of(target),
+        headers={"Cache-Control": IMAGE_CACHE_CONTROL},
+    )

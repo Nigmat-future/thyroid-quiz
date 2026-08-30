@@ -38,6 +38,32 @@ def test_quiz_exposes_save_timestamp_and_network_recovery() -> None:
     assert "登录已过期" in html
 
 
+def test_quiz_navigation_does_not_wait_on_the_network() -> None:
+    """翻页曾同步 await 保存，把每次网络往返（生产实测 ~0.4s）变成点击卡顿。
+
+    渲染必须先发生、保存进队列后台跑；失败也不再锁死翻页。
+    """
+    source = read_web_file("js/quiz.js")
+
+    assert 'from "./save_queue.js"' in source
+    assert "function goTo(idx)" in source
+    assert "async function goTo" not in source
+    assert "无法切换题目" not in source
+
+    body = source.split("function goTo(idx)", 1)[1].split("\nfunction ", 1)[0]
+    assert "await" not in body, "goTo must not block on any promise"
+    assert "renderQuestion(idx)" in body
+
+
+def test_quiz_answers_carry_a_revision_guard() -> None:
+    """回执只能清掉 rev 未变的答案，否则在途期间的改动会被误标为已保存。"""
+    source = read_web_file("js/quiz.js")
+
+    assert "function markDirty(" in source
+    assert ".dirty = true" not in source.split("function markDirty(", 1)[1].split("}", 1)[1]
+    assert "batch.revs.get(saved.question_id)" in source
+
+
 def test_result_explains_success_and_privacy_boundary() -> None:
     html = read_web_file("result.html")
     source = read_web_file("js/result.js")

@@ -6,12 +6,37 @@ the app starts.
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tarfile
 from pathlib import Path
 
 DATA = Path(os.environ.get("RESTORE_DATA_DIR", "/data"))
+STATE_FILE = ".restore_state.json"
+
+
+def load_state() -> dict:
+    """Read the restore bookkeeping file; treat any damage as 'no state'."""
+    try:
+        with (DATA / STATE_FILE).open(encoding="utf-8") as fh:
+            state = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def save_state(state: dict) -> None:
+    try:
+        with (DATA / STATE_FILE).open("w", encoding="utf-8") as fh:
+            json.dump(state, fh, ensure_ascii=False, indent=2, sort_keys=True)
+    except OSError as exc:
+        print(f"[restore] Could not persist restore state: {exc}")
+
+
+def archive_fingerprint(path: Path) -> str:
+    stat = path.stat()
+    return f"{stat.st_size}:{int(stat.st_mtime)}"
 
 
 def count_files(path: Path) -> int:
@@ -85,6 +110,9 @@ def merge_misplaced_images() -> int:
     target.mkdir(parents=True, exist_ok=True)
 
     merged = 0
+    # Walking the target tree is the expensive part, so count it once up front and
+    # refresh it only after a merge actually adds files.
+    current_count = count_files(target)
     for img_dir in DATA.rglob("images"):
         if not img_dir.is_dir() or img_dir.parent.name != "storage":
             continue
@@ -94,7 +122,6 @@ def merge_misplaced_images() -> int:
         source_count = count_files(img_dir)
         if source_count == 0:
             continue
-        current_count = count_files(target)
         if current_count >= source_count:
             print(
                 f"[restore] Images already present at {target} "
@@ -106,24 +133,51 @@ def merge_misplaced_images() -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(img_dir, target, dirs_exist_ok=True)
         merged += source_count
+        current_count = count_files(target)
 
     return merged
 
 
 def extract_images() -> int:
+    # A truncated archive only reveals itself after the whole stream has been
+    # decompressed, so retrying the same broken file on every boot costs real
+    # cold-start seconds. Remember the failures and skip them until they change.
+    state = load_state()
+    unreadable = state.get("unreadable_archives")
+    if not isinstance(unreadable, dict):
+        unreadable = {}
+    dirty = False
+
     extracted = 0
     for f in DATA.rglob("*.tar.gz"):
         if f.stat().st_size > 1_000_000:
+            key = str(f)
+            fingerprint = archive_fingerprint(f)
+            if unreadable.get(key) == fingerprint:
+                continue
             print(f"[restore] Extracting tar: {f}")
             try:
                 with tarfile.open(f, "r:gz") as tar:
                     safe_extract(tar, DATA)
             except (EOFError, OSError, tarfile.TarError) as exc:
                 print(f"[restore] Skipping unreadable tar archive {f}: {exc}")
+                unreadable[key] = fingerprint
+                dirty = True
                 continue
             else:
                 os.remove(f)
+                if unreadable.pop(key, None) is not None:
+                    dirty = True
                 extracted += 1
+
+    # Forget archives that are gone so the bookkeeping cannot grow without bound.
+    for key in [k for k in unreadable if not Path(k).exists()]:
+        del unreadable[key]
+        dirty = True
+
+    if dirty:
+        state["unreadable_archives"] = unreadable
+        save_state(state)
 
     merge_misplaced_images()
 
