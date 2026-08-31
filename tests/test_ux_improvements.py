@@ -36,6 +36,21 @@ def test_quiz_exposes_save_timestamp_and_network_recovery() -> None:
     assert "session-modal" in html
     assert "image-retry-btn" in html
     assert "登录已过期" in html
+    assert "image-loading" in html
+    assert "双指缩放" in html
+    assert "preloadUpcomingQuestionImages" in source
+    assert "lightbox.js" in source
+    assert "lightboxDragStart.y" not in source
+    assert "v=20260901a" in html
+
+
+def test_result_uses_shared_lightbox() -> None:
+    html = read_web_file("result.html")
+    source = read_web_file("js/result.js")
+
+    assert "lightbox.js" in source
+    assert "lightboxDragStart.y" not in source
+    assert "v=20260901a" in html
 
 
 def test_quiz_navigation_does_not_wait_on_the_network() -> None:

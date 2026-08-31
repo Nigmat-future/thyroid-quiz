@@ -1,8 +1,10 @@
 import { apiGet, apiPost } from "./api.js";
+import { createLightbox } from "./lightbox.js?v=20260901a";
 import { requireLoggedInWithProfile } from "./profile.js";
 
 const $ = (id) => document.getElementById(id);
 const attemptId = Number(location.pathname.split("/").filter(Boolean).pop() || 0);
+let lightbox = null;
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -124,92 +126,20 @@ async function load() {
     </article>
   `).join("");
 
+  if (!lightbox) {
+    lightbox = createLightbox({
+      overlay: $("lightbox"),
+      stage: $("lightbox-stage"),
+      image: $("lightbox-image"),
+      closeBtn: $("lightbox-close"),
+      fitBtn: $("fit-btn"),
+      actualBtn: $("actual-btn"),
+      zoomInBtn: $("zoom-in-btn"),
+      zoomOutBtn: $("zoom-out-btn"),
+    });
+  }
   root.querySelectorAll("button.result-img").forEach((btn) => {
-    btn.addEventListener("click", () => openLightbox(btn.dataset.img));
-  });
-  bindLightbox();
-}
-
-let lightboxScale = 1;
-let lightboxFitScale = 1;
-let lightboxOffset = { x: 0, y: 0 };
-let lightboxDragging = false;
-let lightboxDragStart = { x: 0, y: 0 };
-
-function applyLightboxTransform() {
-  const img = $("lightbox-image");
-  img.style.transform = `translate(${lightboxOffset.x}px, ${lightboxOffset.y}px) scale(${lightboxScale})`;
-  $("lightbox-stage").classList.toggle("is-draggable", lightboxScale > lightboxFitScale + 0.02);
-}
-
-function fitLightbox() {
-  const img = $("lightbox-image");
-  if (!img.naturalWidth || !img.naturalHeight) return;
-  const maxW = window.innerWidth * 0.92;
-  const maxH = window.innerHeight * 0.82;
-  lightboxFitScale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
-  lightboxScale = lightboxFitScale;
-  lightboxOffset = { x: 0, y: 0 };
-  img.style.width = `${img.naturalWidth}px`;
-  img.style.height = `${img.naturalHeight}px`;
-  applyLightboxTransform();
-}
-
-function setActualSize() {
-  lightboxScale = 1;
-  lightboxOffset = { x: 0, y: 0 };
-  applyLightboxTransform();
-}
-
-function zoomLightbox(delta) {
-  lightboxScale = Math.min(6, Math.max(0.1, lightboxScale + delta));
-  applyLightboxTransform();
-}
-
-function openLightbox(url) {
-  const img = $("lightbox-image");
-  img.src = url;
-  $("lightbox").classList.remove("hidden");
-  if (img.complete) fitLightbox();
-}
-
-function closeLightbox() {
-  $("lightbox").classList.add("hidden");
-}
-
-function bindLightbox() {
-  $("lightbox-image").addEventListener("load", fitLightbox);
-  $("lightbox-close").addEventListener("click", closeLightbox);
-  $("fit-btn").addEventListener("click", fitLightbox);
-  $("actual-btn").addEventListener("click", setActualSize);
-  $("zoom-in-btn").addEventListener("click", () => zoomLightbox(0.2));
-  $("zoom-out-btn").addEventListener("click", () => zoomLightbox(-0.2));
-  $("lightbox").addEventListener("click", (e) => {
-    if (e.target.id === "lightbox") closeLightbox();
-  });
-  $("lightbox-stage").addEventListener("wheel", (e) => {
-    e.preventDefault();
-    zoomLightbox(e.deltaY > 0 ? -0.16 : 0.16);
-  }, { passive: false });
-  $("lightbox-stage").addEventListener("pointerdown", (e) => {
-    lightboxDragging = true;
-    lightboxDragStart = { x: e.clientX - lightboxOffset.x, y: e.clientY - lightboxOffset.y };
-    $("lightbox-stage").setPointerCapture(e.pointerId);
-  });
-  $("lightbox-stage").addEventListener("pointermove", (e) => {
-    if (!lightboxDragging) return;
-    lightboxOffset = { x: e.clientX - lightboxDragStart.x, y: e.clientY - lightboxDragStart.y };
-    applyLightboxTransform();
-  });
-  $("lightbox-stage").addEventListener("pointerup", (e) => {
-    lightboxDragging = false;
-    $("lightbox-stage").releasePointerCapture(e.pointerId);
-  });
-  window.addEventListener("resize", () => {
-    if (!$("lightbox").classList.contains("hidden")) fitLightbox();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeLightbox();
+    btn.addEventListener("click", () => lightbox.open(btn.dataset.img));
   });
 }
 

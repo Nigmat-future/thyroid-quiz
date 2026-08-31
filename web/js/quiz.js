@@ -7,7 +7,8 @@ import {
   markQuizIntroSeen,
   saveAttemptStore,
 } from "./attempt_store.js";
-import { preloadNextQuestionImage } from "./image_preload.js";
+import { preloadUpcomingQuestionImages } from "./image_preload.js?v=20260901a";
+import { createLightbox } from "./lightbox.js?v=20260901a";
 import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
@@ -26,7 +27,8 @@ let questionEnterAt = Date.now();
 let lastInputAt = Date.now();
 let timeTicker = null;
 let isSubmitting = false;
-let imagePreloadToken = 0;
+let imageLoadToken = 0;
+let lightbox = null;
 let highlightUnanswered = false;
 let lastSavedAt = null;
 let isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
@@ -382,6 +384,21 @@ function setImageError(on) {
   $("image-error")?.classList.toggle("hidden", !on);
 }
 
+function setImageLoading(on) {
+  $("image-loading")?.classList.toggle("hidden", !on);
+}
+
+function showQuestionImage(url) {
+  const token = String(++imageLoadToken);
+  const img = $("question-image");
+  img.dataset.loadToken = token;
+  setImageError(false);
+  img.src = url;
+  const ready = img.complete && img.naturalWidth > 0;
+  setImageLoading(!ready);
+  if (ready) preloadUpcomingQuestionImages(attempt.questions, currentIdx);
+}
+
 function renderQuestion(idx) {
   currentIdx = idx;
   questionEnterAt = Date.now();
@@ -395,9 +412,7 @@ function renderQuestion(idx) {
   $("question-title").textContent = `题号 #${q.order_index + 1}`;
   $("meta-order").textContent = String(q.order_index + 1);
   $("meta-batch-pos").textContent = `${questionLabel(q, idx)} / ${attempt.questions.length}`;
-  setImageError(false);
-  $("question-image").src = q.image_url;
-  preloadNextWhenCurrentImageReady(idx);
+  showQuestionImage(q.image_url);
   $("note-input").value = cur.note || "";
   $("review-toggle").classList.toggle("is-on", Boolean(cur.review_flag));
   $("review-toggle").setAttribute("aria-pressed", cur.review_flag ? "true" : "false");
@@ -431,19 +446,6 @@ function renderQuestion(idx) {
   updateTimeLabel();
   if (timeTicker) clearInterval(timeTicker);
   timeTicker = setInterval(updateTimeLabel, 1000);
-}
-
-function preloadNextWhenCurrentImageReady(idx) {
-  const token = ++imagePreloadToken;
-  const img = $("question-image");
-  const preload = () => {
-    if (token === imagePreloadToken) preloadNextQuestionImage(attempt.questions, idx);
-  };
-  if (img.complete && img.naturalWidth) {
-    preload();
-  } else {
-    img.addEventListener("load", preload, { once: true });
-  }
 }
 
 function cancelAutoAdvance() {
@@ -771,10 +773,8 @@ async function resolveSession(event) {
 function retryCurrentImage() {
   const q = currentQuestion();
   if (!q) return;
-  const img = $("question-image");
   const glue = q.image_url.includes("?") ? "&" : "?";
-  setImageError(false);
-  img.src = `${q.image_url}${glue}retry=${Date.now()}`;
+  showQuestionImage(`${q.image_url}${glue}retry=${Date.now()}`);
 }
 
 function bindControls() {
@@ -808,8 +808,17 @@ function bindControls() {
       toggleImageFeedback(IMAGE_FEEDBACK.unclear);
     }
   });
-  $("question-image").addEventListener("error", () => setImageError(true));
-  $("question-image").addEventListener("load", () => setImageError(false));
+  $("question-image").addEventListener("error", (event) => {
+    if (event.target.dataset.loadToken !== String(imageLoadToken)) return;
+    setImageLoading(false);
+    setImageError(true);
+  });
+  $("question-image").addEventListener("load", (event) => {
+    if (event.target.dataset.loadToken !== String(imageLoadToken)) return;
+    setImageLoading(false);
+    setImageError(false);
+    preloadUpcomingQuestionImages(attempt.questions, currentIdx);
+  });
   $("note-input").addEventListener("focus", cancelAutoAdvance);
 
   window.addEventListener("pagehide", persistOnLeave);
@@ -858,7 +867,7 @@ function bindControls() {
   document.addEventListener("keydown", (e) => {
     if (isEditableTarget(e.target) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (!$("lightbox").classList.contains("hidden")) {
-      if (e.key === "Escape") closeLightbox();
+      if (e.key === "Escape") lightbox?.close();
       return;
     }
     if (!$("submit-modal").classList.contains("hidden")) {
@@ -1028,90 +1037,20 @@ async function doSubmit() {
   }
 }
 
-let lightboxScale = 1;
-let lightboxFitScale = 1;
-let lightboxOffset = { x: 0, y: 0 };
-let lightboxDragging = false;
-let lightboxDragStart = { x: 0, y: 0 };
-
-function applyLightboxTransform() {
-  const img = $("lightbox-image");
-  img.style.transform = `translate(${lightboxOffset.x}px, ${lightboxOffset.y}px) scale(${lightboxScale})`;
-  $("lightbox-stage").classList.toggle("is-draggable", lightboxScale > lightboxFitScale + 0.02);
-}
-
-function fitLightbox() {
-  const img = $("lightbox-image");
-  if (!img.naturalWidth || !img.naturalHeight) return;
-  const maxW = window.innerWidth * 0.92;
-  const maxH = window.innerHeight * 0.82;
-  lightboxFitScale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
-  lightboxScale = lightboxFitScale;
-  lightboxOffset = { x: 0, y: 0 };
-  img.style.width = `${img.naturalWidth}px`;
-  img.style.height = `${img.naturalHeight}px`;
-  applyLightboxTransform();
-}
-
-function setActualSize() {
-  lightboxScale = 1;
-  lightboxOffset = { x: 0, y: 0 };
-  applyLightboxTransform();
-}
-
-function zoomLightbox(delta) {
-  const next = Math.min(6, Math.max(0.1, lightboxScale + delta));
-  lightboxScale = next;
-  applyLightboxTransform();
-}
-
-function openLightbox(url) {
-  const img = $("lightbox-image");
-  img.src = url;
-  $("lightbox").classList.remove("hidden");
-  $("lightbox").setAttribute("aria-hidden", "false");
-  if (img.complete) fitLightbox();
-}
-
-function closeLightbox() {
-  $("lightbox").classList.add("hidden");
-  $("lightbox").setAttribute("aria-hidden", "true");
-}
-
 function bindLightbox() {
+  lightbox = createLightbox({
+    overlay: $("lightbox"),
+    stage: $("lightbox-stage"),
+    image: $("lightbox-image"),
+    closeBtn: $("lightbox-close"),
+    fitBtn: $("fit-btn"),
+    actualBtn: $("actual-btn"),
+    zoomInBtn: $("zoom-in-btn"),
+    zoomOutBtn: $("zoom-out-btn"),
+  });
   $("image-tile").addEventListener("click", () => {
     if (!$("image-error")?.classList.contains("hidden")) return;
-    openLightbox($("question-image").src);
-  });
-  $("lightbox-image").addEventListener("load", fitLightbox);
-  $("lightbox-close").addEventListener("click", closeLightbox);
-  $("fit-btn").addEventListener("click", fitLightbox);
-  $("actual-btn").addEventListener("click", setActualSize);
-  $("zoom-in-btn").addEventListener("click", () => zoomLightbox(0.2));
-  $("zoom-out-btn").addEventListener("click", () => zoomLightbox(-0.2));
-  $("lightbox").addEventListener("click", (e) => {
-    if (e.target.id === "lightbox") closeLightbox();
-  });
-  $("lightbox-stage").addEventListener("wheel", (e) => {
-    e.preventDefault();
-    zoomLightbox(e.deltaY > 0 ? -0.16 : 0.16);
-  }, { passive: false });
-  $("lightbox-stage").addEventListener("pointerdown", (e) => {
-    lightboxDragging = true;
-    lightboxDragStart = { x: e.clientX - lightboxOffset.x, y: e.clientY - lightboxDragStart.y };
-    $("lightbox-stage").setPointerCapture(e.pointerId);
-  });
-  $("lightbox-stage").addEventListener("pointermove", (e) => {
-    if (!lightboxDragging) return;
-    lightboxOffset = { x: e.clientX - lightboxDragStart.x, y: e.clientY - lightboxDragStart.y };
-    applyLightboxTransform();
-  });
-  $("lightbox-stage").addEventListener("pointerup", (e) => {
-    lightboxDragging = false;
-    $("lightbox-stage").releasePointerCapture(e.pointerId);
-  });
-  window.addEventListener("resize", () => {
-    if (!$("lightbox").classList.contains("hidden")) fitLightbox();
+    lightbox.open($("question-image").src);
   });
 }
 

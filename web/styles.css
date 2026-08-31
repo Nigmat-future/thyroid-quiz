@@ -1225,6 +1225,21 @@ h2 .chip {
   object-fit: contain;
 }
 
+.image-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  border-radius: var(--radius-lg);
+  background: rgba(16, 25, 23, 0.72);
+  color: #d5ddd9;
+  font-size: 14px;
+  font-weight: 620;
+  pointer-events: none;
+}
+
 .image-feedback-bar {
   display: flex;
   flex-wrap: wrap;

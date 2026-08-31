@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>图像判读 · ThyroPADA</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20260901a">
 </head>
 <body>
   <div class="page-backdrop"></div>
@@ -73,6 +73,7 @@
             <button type="button" class="image-tile" id="image-tile">
               <img id="question-image" alt="超声图像" loading="eager">
             </button>
+            <p class="image-loading hidden" id="image-loading" aria-live="polite">图像加载中</p>
             <div class="image-error hidden" id="image-error" role="alert">
               <p>图像加载失败，请检查网络后重试。若确认图像本身有问题，可标记为不清晰后继续作答。</p>
               <div class="actions">
@@ -157,6 +158,7 @@
         <li>图片不清晰或有误时，请先点对应标记，再给出最接近的判读。</li>
         <li>不确定可先选「不确定」或「标记复查」，不必反复停留。</li>
         <li>提交后看不到标准答案和个人正确率，结果由管理员统一统计。</li>
+        <li>点开图像可放大；电脑滚轮缩放，手机可双指缩放并拖动。</li>
         <li>电脑可用数字键 1-5 选择，左右箭头翻题；手机点选后会自动进入下一题。</li>
       </ul>
       <div class="modal-actions">
@@ -191,6 +193,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/js/quiz.js?v=20260825a"></script>
+  <script type="module" src="/static/js/quiz.js?v=20260901a"></script>
 </body>
 </html>

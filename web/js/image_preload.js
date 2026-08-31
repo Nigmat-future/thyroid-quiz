@@ -1,4 +1,5 @@
-const MAX_PRELOAD_CACHE = 3;
+export const PRELOAD_AHEAD = 3;
+const MAX_PRELOAD_CACHE = 6;
 const preloadedImages = new Map();
 
 function trimPreloadCache() {
@@ -27,7 +28,20 @@ export function preloadImage(url, imageFactory = () => new Image()) {
   return true;
 }
 
+export function preloadUpcomingQuestionImages(
+  questions,
+  currentIndex,
+  count = PRELOAD_AHEAD,
+  imageFactory,
+) {
+  let started = 0;
+  for (let step = 1; step <= count; step += 1) {
+    const next = questions?.[currentIndex + step];
+    if (preloadImage(next?.image_url, imageFactory)) started += 1;
+  }
+  return started;
+}
+
 export function preloadNextQuestionImage(questions, currentIndex, imageFactory) {
-  const next = questions?.[currentIndex + 1];
-  return preloadImage(next?.image_url, imageFactory);
+  return preloadUpcomingQuestionImages(questions, currentIndex, 1, imageFactory) > 0;
 }
