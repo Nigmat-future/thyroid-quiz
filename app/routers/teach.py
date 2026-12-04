@@ -33,6 +33,7 @@ from app.models import (
     ROLE_DOCTOR,
     STATUS_IN_PROGRESS,
     STATUS_SUBMITTED,
+    TRIAL_ARM_AI_BATCHES,
     TRIAL_ARM_LABELS,
     AiSuggestion,
     Answer,
@@ -46,6 +47,7 @@ from app.models import (
 )
 from app.schemas import AnswerSnapshot, AttemptInProgress
 from app.schemas_teach import (
+    POST_MOST_HELPFUL_AI_OPTION,
     AiCoverage,
     AiSuggestionAdminItem,
     AiSuggestionImport,
@@ -1013,11 +1015,20 @@ def _ai_attitude_scores(att: object) -> tuple[float, float, float, float, float]
     return dim1, dim2, dim3, dim4, total
 
 
+def _user_has_training_ai(user: User) -> bool:
+    """无 AI 对照组（g1_ai0）返回 False；其余三组及未入组管理员/作者预览返回 True。"""
+    if not user.trial_arm:
+        return True
+    return TRIAL_ARM_AI_BATCHES.get(user.trial_arm, 0) > 0
+
+
 def _post_survey_view(user: User, row: UserPostSurvey | None) -> PostTrainingSurveyView:
+    include_ai = _user_has_training_ai(user)
     if row is None:
         return PostTrainingSurveyView(
             completed=user.post_training_completed,
             completed_at=user.post_training_completed_at,
+            include_ai_section=include_ai,
         )
     try:
         payload = json.loads(row.payload_json or "{}")
@@ -1026,6 +1037,7 @@ def _post_survey_view(user: User, row: UserPostSurvey | None) -> PostTrainingSur
     return PostTrainingSurveyView(
         completed=True,
         completed_at=user.post_training_completed_at or row.updated_at,
+        include_ai_section=include_ai,
         payload=payload if isinstance(payload, dict) else {},
     )
 
@@ -1049,8 +1061,22 @@ def submit_my_post_training(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PostTrainingSurveyView:
-    now = datetime.utcnow()
+    include_ai = _user_has_training_ai(user)
     data_dict = payload.model_dump()
+    if include_ai:
+        if not payload.ai_attitude or len(payload.ai_attitude) != 10:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "AI 信任与态度量表共 10 题，请完成全部 10 题后再提交",
+            )
+    else:
+        if payload.most_helpful == POST_MOST_HELPFUL_AI_OPTION:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "当前训练阶段未包含 AI 辅助，请选择其他最有帮助的方面",
+            )
+        data_dict["ai_attitude"] = None
+    now = datetime.utcnow()
     row = db.scalar(select(UserPostSurvey).where(UserPostSurvey.user_id == user.id))
     if row is None:
         row = UserPostSurvey(

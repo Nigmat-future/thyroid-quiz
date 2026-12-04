@@ -97,7 +97,9 @@ const POST_RADIOS = {
   ],
 };
 
+const AI_MOST_HELPFUL_VALUE = "AI 给出的特征提示与解析";
 let currentUser = null;
+let includeAiSection = true;
 const state = {
   ai_attitude: Array(10).fill(null),
   fatigue_nrs: null,
@@ -244,7 +246,13 @@ function renderNrs() {
 function renderPostRadios() {
   document.querySelectorAll("[data-post-radio]").forEach((box) => {
     const key = box.dataset.postRadio;
-    const opts = POST_RADIOS[key] || [];
+    let opts = POST_RADIOS[key] || [];
+    if (key === "most_helpful" && !includeAiSection) {
+      opts = opts.filter((o) => o.value !== AI_MOST_HELPFUL_VALUE);
+      if (state.most_helpful === AI_MOST_HELPFUL_VALUE) {
+        state.most_helpful = "";
+      }
+    }
     box.setAttribute("role", "radiogroup");
     box.innerHTML = opts.map((opt) => {
       const on = String(state[key] ?? "") === String(opt.value);
@@ -268,13 +276,15 @@ async function handleSubmit(e) {
   showFeedback("");
   document.querySelectorAll(".is-missing").forEach((x) => x.classList.remove("is-missing"));
 
-  const missingAi = state.ai_attitude.findIndex((v) => v === null || v === undefined);
-  if (missingAi >= 0) {
-    markMissing(
-      document.querySelector(`[data-ai-row="${missingAi}"]`),
-      `AI 信任与态度量表第 ${missingAi + 1} 题尚未作答，请完成全部 10 题`,
-    );
-    return;
+  if (includeAiSection) {
+    const missingAi = state.ai_attitude.findIndex((v) => v === null || v === undefined);
+    if (missingAi >= 0) {
+      markMissing(
+        document.querySelector(`[data-ai-row="${missingAi}"]`),
+        `AI 信任与态度量表第 ${missingAi + 1} 题尚未作答，请完成全部 10 题`,
+      );
+      return;
+    }
   }
   const checks = [
     ["fatigue_nrs", "请选择此刻的整体疲劳感分数（0–10）"],
@@ -298,7 +308,7 @@ async function handleSubmit(e) {
   btn.textContent = "正在提交…";
   try {
     await apiPost("/api/teach/post-training", {
-      ai_attitude: state.ai_attitude.map(Number),
+      ai_attitude: includeAiSection ? state.ai_attitude.map(Number) : null,
       fatigue_nrs: Number(state.fatigue_nrs),
       eye_fatigue: Number(state.eye_fatigue),
       focus_level: Number(state.focus_level),
@@ -334,6 +344,7 @@ async function init() {
 
   try {
     const existing = await apiGet("/api/teach/post-training");
+    includeAiSection = existing?.include_ai_section !== false;
     if (existing?.completed) {
       $("post-already-done")?.classList.remove("hidden");
       if (existing.completed_at && $("post-done-meta")) {
@@ -359,8 +370,19 @@ async function init() {
     });
   }
 
-  renderAiMatrix();
-  updateAiCounter();
+  if (includeAiSection) {
+    renderAiMatrix();
+    updateAiCounter();
+  } else {
+    $("post-ai-section")?.classList.add("hidden");
+    const fatigueTitle = $("post-fatigue-title");
+    if (fatigueTitle) {
+      fatigueTitle.textContent = "一、当前疲劳感与状态评估";
+      fatigueTitle.style.marginTop = "0";
+    }
+    const gainTitle = $("post-gain-title");
+    if (gainTitle) gainTitle.textContent = "二、阶段一主观收获";
+  }
   renderNrs();
   renderPostRadios();
 

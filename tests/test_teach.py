@@ -1031,3 +1031,90 @@ def test_post_training_survey_pre_post_delta_and_admin_columns(
     assert 'value="full_100"' not in admin_html
     assert "renderUserSurveyCell" in admin_js
     assert "基线表 / 后测" in admin_js
+
+
+def test_post_training_survey_hides_ai_section_for_no_ai_arm(
+    client: TestClient, teaching: None
+) -> None:
+    import csv
+    import io
+
+    # 1. 有 AI 组（g2_ai100）：include_ai_section=True 且 ai_attitude 必填
+    ai_doc = _doctor(client, "ai_stu", "g2_ai100")
+    assert ai_doc.get("/api/teach/post-training").json()["include_ai_section"] is True
+    missing_ai = ai_doc.post(
+        "/api/teach/post-training",
+        json={
+            "ai_attitude": None,
+            "fatigue_nrs": 5,
+            "eye_fatigue": 3,
+            "focus_level": 3,
+            "fatigue_change": "基本不变",
+            "perceived_gain": 3,
+            "test_confidence": 3,
+            "most_helpful": "逐题判断后的思路复盘",
+            "perceived_difficulty": "适中",
+        },
+    )
+    assert missing_ai.status_code == 422
+
+    # 2. 无 AI 对照组（g1_ai0）：隐藏 AI 10 题与 AI 选项，保留疲劳感 + 主观收获
+    ctrl = _doctor(client, "ctrl_stu", "g1_ai0")
+    assert ctrl.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
+    status_view = ctrl.get("/api/teach/post-training")
+    assert status_view.status_code == 200
+    assert status_view.json()["include_ai_section"] is False
+
+    # 无 AI 组不可提交 AI 相关选项
+    bad_choice = ctrl.post(
+        "/api/teach/post-training",
+        json={
+            "ai_attitude": None,
+            "fatigue_nrs": 6,
+            "eye_fatigue": 3,
+            "focus_level": 4,
+            "fatigue_change": "略有加重",
+            "perceived_gain": 3,
+            "test_confidence": 4,
+            "most_helpful": "AI 给出的特征提示与解析",
+            "perceived_difficulty": "适中",
+        },
+    )
+    assert bad_choice.status_code == 422
+
+    ok = ctrl.post(
+        "/api/teach/post-training",
+        json={
+            "ai_attitude": None,
+            "fatigue_nrs": 6,
+            "eye_fatigue": 3,
+            "focus_level": 4,
+            "fatigue_change": "略有加重",
+            "perceived_gain": 3,
+            "test_confidence": 4,
+            "most_helpful": "大量阅片积累的形态直觉",
+            "perceived_difficulty": "适中",
+            "feedback_text": "纯阅片后半段略累",
+        },
+    )
+    assert ok.status_code == 201, ok.text
+    assert ok.json()["completed"] is True
+    assert ok.json()["include_ai_section"] is False
+    assert ok.json()["payload"]["ai_attitude"] is None
+
+    admin = TestClient(client.app)
+    _make_user(admin, "ctrl_admin", ROLE_ADMIN)
+    _login(admin, "ctrl_admin")
+    rows = list(
+        csv.DictReader(
+            io.StringIO(admin.get("/api/teach/post-training/export.csv").text.lstrip("\ufeff"))
+        )
+    )
+    row = next(r for r in rows if r["username"] == "ctrl_stu")
+    assert row["trial_arm"] == "g1_ai0"
+    assert row["post_ai_att_1"] == ""
+    assert row["post_ai_att_total_mean"] == ""
+    assert row["delta_ai_att_total"] == ""
+    assert row["fatigue_nrs"] == "6"
+    assert row["perceived_gain"] == "3"
+    assert row["most_helpful"] == "大量阅片积累的形态直觉"

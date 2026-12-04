@@ -45,18 +45,20 @@
     </section>
 
     <form id="post-form" class="panel hidden" novalidate>
-      <!-- 一、AI 信任与态度变化（同口径 10 题，用于 Pre-Post 配对比较） -->
-      <div class="baseline-matrix-head" style="margin-top:0">
-        <div>
-          <h3 class="baseline-group-title" style="margin:0">一、当前对 AI 的信任与使用态度 <small>10 条目，5 级评定</small></h3>
-          <p class="bq-hint">完成前 500 例读片后，请根据你<strong>此刻的真实看法</strong>重新评定下列陈述，无对错之分。</p>
+      <!-- 一、AI 信任与态度变化（同口径 10 题，用于 Pre-Post 配对比较；无 AI 组自动隐藏） -->
+      <div id="post-ai-section">
+        <div class="baseline-matrix-head" style="margin-top:0">
+          <div>
+            <h3 class="baseline-group-title" style="margin:0">一、当前对 AI 的信任与使用态度 <small>10 条目，5 级评定</small></h3>
+            <p class="bq-hint">完成前 500 例读片后，请根据你<strong>此刻的真实看法</strong>重新评定下列陈述，无对错之分。</p>
+          </div>
+          <span class="chip chip-muted" id="post-ai-progress">已评定 0 / 10</span>
         </div>
-        <span class="chip chip-muted" id="post-ai-progress">已评定 0 / 10</span>
+        <div id="post-ai-root" class="baseline-matrix-root"></div>
       </div>
-      <div id="post-ai-root" class="baseline-matrix-root"></div>
 
       <!-- 二、当前疲劳感与专注状态 -->
-      <h3 class="baseline-group-title" style="margin-top:26px">二、当前疲劳感与状态评估</h3>
+      <h3 class="baseline-group-title" id="post-fatigue-title" style="margin-top:26px">二、当前疲劳感与状态评估</h3>
 
       <div class="bq-item" data-field="fatigue_nrs">
         <p class="bq-label"><span class="bq-num">1</span>你此刻的整体疲劳感打几分？ * <span class="bq-inline-hint">（0 = 完全不累，10 = 极度疲劳）</span></p>
@@ -80,7 +82,7 @@
       </div>
 
       <!-- 三、主观收获与难度感受 -->
-      <h3 class="baseline-group-title" style="margin-top:24px">三、阶段一主观收获</h3>
+      <h3 class="baseline-group-title" id="post-gain-title" style="margin-top:24px">三、阶段一主观收获</h3>
 
       <div class="bq-item" data-field="perceived_gain">
         <p class="bq-label"><span class="bq-num">5</span>经过前 500 例读片训练，你觉得自己对甲状腺乳头状癌镜下特征的辨认能力提升如何？ *</p>
@@ -116,6 +118,6 @@
   </main>
 
   <script type="module" src="/static/js/teach_nav.js?v=20261127a"></script>
-  <script type="module" src="/static/js/teach_post_training.js?v=20261204b"></script>
+  <script type="module" src="/static/js/teach_post_training.js?v=20261204c"></script>
 </body>
 </html>

@@ -303,10 +303,11 @@ class BaselineView(BaseModel):
 # ===== 阶段一（前 500 题）完成后测问卷 =====
 
 POST_FATIGUE_CHANGES = ("明显减轻", "略有减轻", "基本不变", "略有加重", "明显加重")
+POST_MOST_HELPFUL_AI_OPTION = "AI 给出的特征提示与解析"
 POST_MOST_HELPFUL = (
     "大量阅片积累的形态直觉",
     "逐题判断后的思路复盘",
-    "AI 给出的特征提示与解析",
+    POST_MOST_HELPFUL_AI_OPTION,
     "重复接触典型与不典型病例",
     "帮助不大",
 )
@@ -314,8 +315,8 @@ POST_DIFFICULTY = ("太简单", "偏简单", "适中", "偏难", "太难")
 
 
 class PostTrainingSurveyInput(BaseModel):
-    # 与基线 Q12 完全同口径的 10 题 AI 态度与信任量表（1–5），用于 Pre–Post 配对分析
-    ai_attitude: list[int] = Field(min_length=10, max_length=10)
+    # 与基线 Q12 同口径的 10 题 AI 态度与信任量表（1–5）；无 AI 组（g1_ai0）可为 None
+    ai_attitude: list[int] | None = None
     # 疲劳感与当前状态
     fatigue_nrs: int = Field(ge=0, le=10)
     eye_fatigue: int = Field(ge=1, le=5)
@@ -330,7 +331,9 @@ class PostTrainingSurveyInput(BaseModel):
 
     @field_validator("ai_attitude")
     @classmethod
-    def _validate_post_ai_attitude(cls, values: list[int]) -> list[int]:
+    def _validate_post_ai_attitude(cls, values: list[int] | None) -> list[int] | None:
+        if values is None:
+            return None
         if len(values) != 10 or any(v not in (1, 2, 3, 4, 5) for v in values):
             raise ValueError("AI 信任与态度量表共 10 题，每题须为 1–5 分")
         return values
@@ -354,4 +357,5 @@ class PostTrainingSurveyInput(BaseModel):
 class PostTrainingSurveyView(BaseModel):
     completed: bool
     completed_at: datetime | None = None
+    include_ai_section: bool = True
     payload: dict | None = None
