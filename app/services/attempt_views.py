@@ -6,7 +6,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import MODE_INDEPENDENT, AiSuggestion, Answer, Attempt, Question, Task
+from app.models import (
+    MODE_INDEPENDENT,
+    AiSuggestion,
+    Answer,
+    AnswerFinalRevision,
+    Attempt,
+    Question,
+    Task,
+)
 from app.schemas import (
     AttemptHistoryItem,
     AttemptInProgress,
@@ -72,6 +80,14 @@ def _answered_total(db: Session, attempt: Attempt) -> int:
 def build_in_progress_view(db: Session, attempt: Attempt, task: Task) -> AttemptInProgress:
     questions = questions_of_attempt(db, attempt)
     answers = db.scalars(select(Answer).where(Answer.attempt_id == attempt.id)).all()
+    rev_counts: dict[int, int] = {}
+    if answers:
+        for qid, cnt in db.execute(
+            select(AnswerFinalRevision.question_id, func.count(AnswerFinalRevision.id))
+            .where(AnswerFinalRevision.attempt_id == attempt.id)
+            .group_by(AnswerFinalRevision.question_id)
+        ).all():
+            rev_counts[int(qid)] = int(cnt)
     with_ai = ai_enabled_ids_for_attempt(db, attempt, questions)
     teaching = settings.is_teaching_site
 
@@ -112,7 +128,10 @@ def build_in_progress_view(db: Session, attempt: Attempt, task: Task) -> Attempt
         started_at=attempt.started_at,
         updated_at=attempt.updated_at,
         questions=[public_question(i, question) for i, question in enumerate(questions)],
-        answers=[to_snapshot(answer) for answer in answers],
+        answers=[
+            to_snapshot(answer, final_confirm_count=rev_counts.get(answer.question_id))
+            for answer in answers
+        ],
         lock_first_answer=teaching,
         phase=phase,
     )

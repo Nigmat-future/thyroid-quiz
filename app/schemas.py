@@ -107,6 +107,7 @@ class UserPublic(BaseModel):
     profile_complete: bool
     role: str
     trial_arm: str | None = None
+    baseline_completed: bool = False
     is_active: int
     created_at: datetime
 
@@ -328,8 +329,9 @@ class AnswerSnapshot(BaseModel):
     ai_revealed: bool = False
     ai_final_confirmed: bool = False
     ai_disagree_reason: str = ""
-    # 教学站：首答已提交锁定，不能再改
+    # 教学站：首答已提交锁定，不能再改；终答可回改，记录确认次数
     first_locked: bool = False
+    final_confirm_count: int = 0
 
 
 class BulkAnswersResult(BaseModel):

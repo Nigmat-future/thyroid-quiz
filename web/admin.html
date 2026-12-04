@@ -101,9 +101,13 @@
       <div class="teach-export-callout hidden" id="teach-export-callout">
         <div>
           <h3>ThyroMentor 人机协同教学评估专用导出</h3>
-          <p class="brand-copy">逐题导出 AI 前锁定首答、ThyroMentor 建议、AI 后定稿、是否改判、人机效应分类（带对 / 带错 / 维持正确 / 维持错误）、异议理由及单题耗时。</p>
+          <p class="brand-copy">支持下载逐题三步对照明细（含终答确认次数与完整修改轨迹）、终答每次锁定事件表（犹豫度分析）以及受试者知情同意与基线信息表（自动计算态度量表与 CFQ-11 疲劳分）。</p>
         </div>
-        <a class="btn btn-primary" href="/api/teach/export.csv" download>下载三步对照数据 (teach_answers.csv)</a>
+        <div class="actions">
+          <a class="btn btn-primary" href="/api/teach/export.csv" download>三步对照数据 (teach_answers.csv)</a>
+          <a class="btn" href="/api/teach/final-revisions.csv" download>终答多次锁定轨迹 (teach_final_revisions.csv)</a>
+          <a class="btn" href="/api/teach/baseline/export.csv" download>受试者基线信息表 (teach_baselines.csv)</a>
+        </div>
       </div>
       <div class="actions">
         <a class="btn btn-primary" href="/api/admin/exports/attempts.csv" download>下载判读记录总览</a>

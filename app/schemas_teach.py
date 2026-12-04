@@ -133,3 +133,168 @@ class AiSuggestionAdminItem(BaseModel):
     model_name: str = ""
     prompt_version: str = ""
     locked: bool = False
+
+
+# ===== 受试者知情同意与基线信息表 =====
+
+BASELINE_GENDERS = ("男", "女")
+BASELINE_HUKOU = ("城镇", "农村")
+BASELINE_GRADES = ("大一", "大二", "大三", "大四", "大五", "研究生阶段")
+BASELINE_MAJORS = (
+    "临床医学",
+    "麻醉学",
+    "医学影像学",
+    "医学检验技术",
+    "护理学",
+    "药学",
+    "预防医学",
+    "口腔医学",
+    "其他",
+)
+BASELINE_COURSE_STATUS = ("未修读", "在修", "已修完")
+BASELINE_PATHOLOGY_SCORES = ("85 分及以上", "75–84 分", "60–74 分", "记不清")
+BASELINE_THYROID_LEARNING = ("未接触", "学过部分章节", "系统学过")
+BASELINE_AI_FREQ = ("从未使用", "每月数次", "每周 1–2 次", "每周 3 次及以上")
+BASELINE_YES_NO = ("有", "无")
+BASELINE_AI_PURPOSES = ("学习查资料", "写作业/论文", "临床知识查询", "娱乐聊天")
+BASELINE_ACADEMIC_RANKS = ("前 10%", "11%–30%", "31%–50%", "51%–70%", "70% 以后", "不清楚")
+BASELINE_SLIDES_VIEWED = ("0 张", "1–9 张", "≥10 张")
+BASELINE_PTC_FAMILIARITY = (
+    "完全没听说过",
+    "听说过，但认不出来",
+    "能辨认出部分",
+    "能较准确辨认",
+)
+BASELINE_MICROSCOPE_EXP = ("从未", "实验课看过", "自己独立阅片过")
+BASELINE_RESEARCH_EXP = ("均未参加", "参加过 1 项", "参加过 2 项及以上")
+BASELINE_EYE_CONDITIONS = ("正常", "近视或散光", "远视", "色弱或色盲", "其他眼病")
+
+
+class BaselineConsent(BaseModel):
+    voluntary: bool
+    randomization: bool
+    independent: bool
+
+    @model_validator(mode="after")
+    def _must_confirm_all(self) -> BaselineConsent:
+        if not (self.voluntary and self.randomization and self.independent):
+            raise ValueError("请先勾选确认全部三项知情同意条款")
+        return self
+
+
+class BaselineSubmitInput(BaseModel):
+    consent: BaselineConsent
+    # 一、基本信息
+    name: str = Field(min_length=1, max_length=128)
+    school: str = Field(min_length=1, max_length=256)
+    gender: str
+    age: int = Field(ge=14, le=80)
+    hukou: str
+    grade: str
+    major: str
+    major_other: str | None = Field(default=None, max_length=128)
+    class_name: str = Field(min_length=1, max_length=128)
+    # 二、课程学习情况
+    pathology_status: str
+    pathology_score: str | None = None
+    imaging_status: str
+    thyroid_learning: str
+    stats_ebm_status: str
+    # 三、AI 使用经验与态度
+    ai_usage_freq: str
+    used_medical_imaging_ai: str
+    ai_main_purpose: str | None = None
+    ai_attitude: list[int] = Field(min_length=10, max_length=10)
+    # 四、学业情况
+    academic_rank: str
+    scholarship_or_baoyan: str
+    # 五、阅片与科研经验
+    thyroid_slides_viewed: str
+    ptc_features_familiarity: str
+    microscope_experience: str
+    research_experience: str
+    # 六、身体条件与当前状态
+    eye_condition: str
+    cfq_fatigue: list[int] = Field(min_length=11, max_length=11)
+
+    @field_validator("name", "school", "class_name")
+    @classmethod
+    def _clean_required_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("此项不可为空")
+        return cleaned
+
+    @field_validator("major_other")
+    @classmethod
+    def _clean_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("ai_attitude")
+    @classmethod
+    def _validate_ai_attitude(cls, values: list[int]) -> list[int]:
+        if len(values) != 10 or any(v not in (1, 2, 3, 4, 5) for v in values):
+            raise ValueError("人工智能使用态度量表共 10 题，每题须为 1–5 分")
+        return values
+
+    @field_validator("cfq_fatigue")
+    @classmethod
+    def _validate_cfq(cls, values: list[int]) -> list[int]:
+        if len(values) != 11 or any(v not in (0, 1, 2, 3) for v in values):
+            raise ValueError("最近一周疲劳情况量表共 11 题，每题须为 0–3 分")
+        return values
+
+    @model_validator(mode="after")
+    def _validate_choices_and_conditionals(self) -> BaselineSubmitInput:
+        checks: list[tuple[str, str, tuple[str, ...]]] = [
+            ("性别", self.gender, BASELINE_GENDERS),
+            ("户籍", self.hukou, BASELINE_HUKOU),
+            ("年级", self.grade, BASELINE_GRADES),
+            ("专业", self.major, BASELINE_MAJORS),
+            ("病理学修读状态", self.pathology_status, BASELINE_COURSE_STATUS),
+            ("医学影像学/超声诊断学修读状态", self.imaging_status, BASELINE_COURSE_STATUS),
+            ("甲状腺/内分泌内容学习程度", self.thyroid_learning, BASELINE_THYROID_LEARNING),
+            ("医学统计学/循证医学修读状态", self.stats_ebm_status, BASELINE_COURSE_STATUS),
+            ("AI 工具使用频率", self.ai_usage_freq, BASELINE_AI_FREQ),
+            ("是否用过医学影像 AI 辅助系统", self.used_medical_imaging_ai, BASELINE_YES_NO),
+            ("学习成绩在专业中的大致位置", self.academic_rank, BASELINE_ACADEMIC_RANKS),
+            ("是否获得过奖学金或保研资格", self.scholarship_or_baoyan, BASELINE_YES_NO),
+            ("甲状腺病理图像阅片量", self.thyroid_slides_viewed, BASELINE_SLIDES_VIEWED),
+            ("甲状腺乳头状癌典型镜下特征", self.ptc_features_familiarity, BASELINE_PTC_FAMILIARITY),
+            ("显微镜阅片经历", self.microscope_experience, BASELINE_MICROSCOPE_EXP),
+            ("科研项目/大创/学科竞赛", self.research_experience, BASELINE_RESEARCH_EXP),
+            ("眼睛情况", self.eye_condition, BASELINE_EYE_CONDITIONS),
+        ]
+        for label, val, allowed in checks:
+            if val not in allowed:
+                raise ValueError(f"「{label}」选项无效")
+
+        if self.major == "其他":
+            if not self.major_other:
+                raise ValueError("选择「其他」专业时请填写具体专业名称")
+        else:
+            self.major_other = None
+
+        if self.pathology_status == "已修完":
+            if not self.pathology_score or self.pathology_score not in BASELINE_PATHOLOGY_SCORES:
+                raise ValueError("病理学已修完者请选择成绩大致档位")
+        else:
+            self.pathology_score = None
+
+        if self.ai_usage_freq == "从未使用":
+            self.ai_main_purpose = None
+        else:
+            if not self.ai_main_purpose or self.ai_main_purpose not in BASELINE_AI_PURPOSES:
+                raise ValueError("请选择 AI 工具的主要用途")
+
+        return self
+
+
+class BaselineView(BaseModel):
+    completed: bool
+    completed_at: datetime | None = None
+    consent: dict[str, bool] | None = None
+    payload: dict | None = None

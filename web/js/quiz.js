@@ -10,9 +10,12 @@ import {
   saveAiSuggestionCache,
   saveAttemptStore,
 } from "./attempt_store.js";
-import { preloadUpcomingQuestionImages } from "./image_preload.js?v=20260901a";
-import { createLightbox } from "./lightbox.js?v=20261128a";
-import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261128f";
+import {
+  invalidatePreloadedImage,
+  preloadUpcomingQuestionImages,
+} from "./image_preload.js?v=20261204a";
+import { createLightbox } from "./lightbox.js?v=20261204a";
+import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261204a";
 import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
@@ -32,6 +35,11 @@ let lastInputAt = Date.now();
 let timeTicker = null;
 let isSubmitting = false;
 let imageLoadToken = 0;
+let imageCurrentBaseUrl = "";
+let imageRetryCount = 0;
+let imageRetryTimer = null;
+let imageTimeoutTimer = null;
+let imageHasError = false;
 let lightbox = null;
 let highlightUnanswered = false;
 let lastSavedAt = null;
@@ -56,6 +64,8 @@ const IDLE_PAUSE_MS = 120000;
 const MAX_QUESTION_SECONDS = 1800;
 const MAX_INCREMENT_SECONDS = 180;
 const KEEPALIVE_BYTE_BUDGET = 49152; // 48 KiB，低于浏览器 fetch keepalive 64 KiB 上限
+const IMAGE_RETRY_DELAYS_MS = [600, 1400, 2600, 4200];
+const IMAGE_LOAD_TIMEOUT_MS = 12000;
 const IMAGE_FEEDBACK = {
   unclear: "unclear",
   incorrect: "incorrect",
@@ -93,6 +103,7 @@ function ensureAnswer(questionId) {
       ai_revealed: false,
       ai_final_confirmed: false,
       first_locked: false,
+      final_confirm_count: 0,
       dirty: false,
       rev: 0,
     });
@@ -213,10 +224,18 @@ function mergeLocalBackup(store) {
   return store;
 }
 
+function maxReachableIndex() {
+  if (!attempt?.questions?.length) return 0;
+  if (!LOCK_MODE) return attempt.questions.length - 1;
+  const firstIncomplete = attempt.questions.findIndex((q) => !isQuestionComplete(q));
+  return firstIncomplete >= 0 ? firstIncomplete : attempt.questions.length - 1;
+}
+
 function resumeIndex(store) {
+  const maxIdx = maxReachableIndex();
   const stored = Number(store?.currentIdx);
   if (Number.isInteger(stored) && stored >= 0 && stored < attempt.questions.length) {
-    return stored;
+    return LOCK_MODE ? Math.min(stored, maxIdx) : stored;
   }
   const firstIncomplete = attempt.questions.findIndex((q) => !isQuestionComplete(q));
   return firstIncomplete >= 0 ? firstIncomplete : 0;
@@ -280,6 +299,11 @@ async function load() {
   LOCK_MODE = Boolean(attempt.lock_first_answer);
   document.body.classList.toggle("lock-flow", LOCK_MODE);
 
+  if (LOCK_MODE && currentUser?.role === "doctor" && !currentUser?.baseline_completed) {
+    window.location.href = "/teach/baseline";
+    return;
+  }
+
   if (!attempt.questions.length) {
     document.querySelector("main").innerHTML = `<section class="panel"><h2>该任务暂无图像</h2><a class="btn" href="/">返回首页</a></section>`;
     return;
@@ -304,6 +328,7 @@ async function load() {
       ai_revealed: Boolean(a.ai_revealed),
       ai_final_confirmed: Boolean(a.ai_final_confirmed),
       first_locked: Boolean(a.first_locked),
+      final_confirm_count: Number(a.final_confirm_count || (a.ai_final_confirmed ? 1 : 0)),
       dirty: false,
       rev: 0,
     });
@@ -314,9 +339,15 @@ async function load() {
   initAiPanel(storedBackup);
   const store = mergeLocalBackup(storedBackup);
   $("task-name").textContent = attempt.task_name;
-  $("task-eyebrow").textContent = `批次 ${(attempt.batch_index || 0) + 1} / ${attempt.batch_total || 1} · ${attempt.task_code}`;
+  if (LOCK_MODE) {
+    const phaseName = attempt.phase === "test" ? "病理小测" : "读片训练";
+    $("task-eyebrow").textContent = `${phaseName} · 共 ${attempt.questions.length} 题 · 顺序作答`;
+    $("batch-label").textContent = phaseName;
+  } else {
+    $("task-eyebrow").textContent = `批次 ${(attempt.batch_index || 0) + 1} / ${attempt.batch_total || 1} · ${attempt.task_code}`;
+    $("batch-label").textContent = `${(attempt.batch_index || 0) + 1} / ${attempt.batch_total || 1}`;
+  }
   $("total-count").textContent = String(attempt.questions.length);
-  $("batch-label").textContent = `${(attempt.batch_index || 0) + 1} / ${attempt.batch_total || 1}`;
   $("quiz-shell").hidden = false;
 
   bindControls();
@@ -337,9 +368,9 @@ function initAiPanel(storedBackup) {
   const mode = attempt.mode || "independent";
   if ($("mode-chip")) {
     let chip = MODE_LABELS[mode] || mode;
-    if (attempt.phase === "test") chip = "测试批次 · 独立判读";
+    if (attempt.phase === "test") chip = "病理小测 · 独立判读";
     else if (attempt.phase === "training") {
-      chip = mode === "independent" ? "训练批次 · 独立判读" : "训练批次 · 本批含 AI";
+      chip = mode === "independent" ? "读片训练 · 独立判读" : "读片训练 · 含 AI 辅助";
     }
     $("mode-chip").textContent = chip;
   }
@@ -386,6 +417,12 @@ function awaitingFinalPick(q) {
   return LOCK_MODE && isAiQuestion(q) && a.ai_revealed && !a.ai_final_confirmed;
 }
 
+// 教学站：含 AI 题在首次确认终答后、交卷前，允许返回重新选择终答并再次点击确认入库
+function canReviseFinal(q) {
+  const a = ensureAnswer(q.id);
+  return LOCK_MODE && isAiQuestion(q) && a.ai_revealed && a.ai_final_confirmed;
+}
+
 // 教学站：“确定不是癌”拆成“确定 / 不是癌”两段，窄屏底部五列按钮里分两行显示，宽屏仍是一行
 function optionLabelHtml(opt) {
   const m = /^(确定|倾向)(.+)$/.exec(opt);
@@ -398,6 +435,7 @@ function renderOptions(q) {
   const first = cur.pre_ai_answer_text || (cur.ai_revealed ? cur.answer_text : "");
   let selectedValue;
   if (awaitingFinalPick(q)) selectedValue = aiPanel.pendingFinalOf(q.id);
+  else if (canReviseFinal(q)) selectedValue = aiPanel.pendingFinalOf(q.id) || cur.answer_text;
   else if (LOCK_MODE) selectedValue = cur.answer_text;
   else selectedValue = cur.ai_revealed && cur.pre_ai_answer_text ? cur.pre_ai_answer_text : cur.answer_text;
   const optsEl = $("answer-options");
@@ -503,21 +541,31 @@ function syncAnswerLockTeaching(q) {
   const ans = ensureAnswer(q.id);
   const optsEl = $("answer-options");
   const picking = awaitingFinalPick(q);
-  const locked = isFirstLocked(q) && !picking;
+  const revising = canReviseFinal(q);
+  const pendingRev = revising ? aiPanel?.pendingFinalOf(q.id) : "";
+  const hasPendingRev = Boolean(revising && pendingRev && pendingRev !== ans.answer_text);
+  const locked = isFirstLocked(q) && !picking && !revising;
   optsEl.classList.toggle("locked", locked);
-  optsEl.classList.toggle("final-pick", picking);
+  optsEl.classList.toggle("final-pick", picking || revising);
   optsEl.querySelectorAll("input[name=answer]").forEach((inp) => { inp.disabled = locked; });
   let heading;
   let pill = "";
   if (isAiQuestion(q)) {
     if (ans.ai_final_confirmed) {
-      heading = "本题已定稿";
-      pill = "终答已确认，不可修改";
+      if (hasPendingRev) {
+        heading = "已改选终答，请点击下方「确认修改终答」记录入库";
+        pill = `修改待确认（原终答：${ans.answer_text}）`;
+      } else {
+        heading = "本题终答已确认（首答不可改；如需修改终答，改选后须再次确认）";
+        pill = (ans.final_confirm_count || 1) > 1
+          ? `终答已确认 · 第 ${ans.final_confirm_count} 次`
+          : "终答已确认（可回改）";
+      }
     } else if (picking) {
       heading = "第 3 步：结合 AI 解析，选择你的终答（可维持首答）";
       pill = "首答已锁定";
     } else {
-      heading = "第 1 步：独立观察涂片，选择首答（锁定后显示 AI 解析）";
+      heading = "第 1 步：独立观察涂片，选择首答（锁定后首答不可修改）";
     }
   } else if (ans.first_locked) {
     heading = "本题已锁定";
@@ -533,18 +581,28 @@ function syncAnswerLockTeaching(q) {
   }
 }
 
-function applyFinalAnswer(snapshot) {
+function applyFinalAnswer(snapshot, { isRevision = false } = {}) {
   const ans = ensureAnswer(snapshot.question_id);
   ans.answer_text = snapshot.answer_text || "";
   ans.pre_ai_answer_text = snapshot.pre_ai_answer_text ?? null;
   ans.ai_revealed = true;
   ans.ai_final_confirmed = Boolean(snapshot.ai_final_confirmed);
   ans.first_locked = true;
+  ans.final_confirm_count = Number(snapshot.final_confirm_count || (ans.final_confirm_count || 0) + 1);
   persistLocal();
   if (currentQuestion().id === snapshot.question_id) {
     accrueCurrentTime();
-    if (LOCK_MODE) advanceAfterCommit();
-    else renderQuestion(currentIdx);
+    if (LOCK_MODE && !isRevision) {
+      advanceAfterCommit();
+    } else {
+      renderQuestion(currentIdx);
+      if (isRevision) {
+        setQuizFeedback(
+          `已记录第 ${ans.final_confirm_count} 次终答确认：「${ans.answer_text}」`,
+          "success",
+        );
+      }
+    }
   } else {
     renderNav();
     syncFlow();
@@ -659,24 +717,29 @@ function navButtonTeaching(q, i) {
   const a = ensureAnswer(q.id);
   const cls = ["nav-pill"];
   const complete = isQuestionComplete(q);
+  const lockedAhead = i > maxReachableIndex();
   if (i === currentIdx) cls.push("active");
   const states = [];
   if (complete) {
     cls.push("answered");
-    states.push("已锁定");
+    states.push("已完成");
+  } else if (lockedAhead) {
+    cls.push("nav-locked");
+    states.push("完成前面题目后解锁");
   } else if (a.answer_text) {
     cls.push("awaiting-final");
     states.push(isAiQuestion(q) && a.ai_revealed ? "待确认终答" : "已选未锁定");
   } else {
     if (highlightUnanswered) cls.push("unanswered-alert");
-    states.push("未作答");
+    states.push("当前待作答");
   }
   if (a.review_flag) {
     cls.push("reviewed");
     states.push("待复查");
   }
   const current = i === currentIdx ? ` aria-current="true"` : "";
-  return `<button class="${cls.join(" ")}" data-idx="${i}"${current} title="第 ${questionLabel(q, i)} 题 · ${states.join(" · ")}">${questionLabel(q, i)}</button>`;
+  const disabledAttr = lockedAhead ? " disabled" : "";
+  return `<button class="${cls.join(" ")}" data-idx="${i}"${current}${disabledAttr} title="第 ${questionLabel(q, i)} 题 · ${states.join(" · ")}">${questionLabel(q, i)}</button>`;
 }
 
 function navButton(q, i) {
@@ -788,23 +851,133 @@ function renderNav() {
   renderNavCounts();
 }
 
-function setImageError(on) {
-  $("image-error")?.classList.toggle("hidden", !on);
+function clearImageTimers() {
+  if (imageRetryTimer) {
+    clearTimeout(imageRetryTimer);
+    imageRetryTimer = null;
+  }
+  if (imageTimeoutTimer) {
+    clearTimeout(imageTimeoutTimer);
+    imageTimeoutTimer = null;
+  }
 }
 
-function setImageLoading(on) {
-  $("image-loading")?.classList.toggle("hidden", !on);
+function setImageError(on, message) {
+  imageHasError = Boolean(on);
+  $("image-error")?.classList.toggle("hidden", !on);
+  if (message && $("image-error-text")) {
+    $("image-error-text").textContent = message;
+  }
+}
+
+function setImageLoading(on, message = "正在加载涂片图像…") {
+  const el = $("image-loading");
+  if (!el) return;
+  if (message) el.textContent = message;
+  el.classList.toggle("hidden", !on);
+}
+
+function buildImageAttemptUrl(baseUrl, attemptNum) {
+  if (attemptNum <= 0) return baseUrl;
+  const glue = baseUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${glue}_r=${attemptNum}&_t=${Date.now()}`;
+}
+
+async function probeImageAuthStatus(baseUrl, token) {
+  try {
+    const res = await fetch(baseUrl, {
+      method: "HEAD",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (String(imageLoadToken) !== token) return null;
+    return res.status;
+  } catch {
+    return null;
+  }
+}
+
+function startImageAttempt(baseUrl, attemptNum, token) {
+  clearImageTimers();
+  const img = $("question-image");
+  if (!img) return;
+  img.dataset.loadToken = token;
+  try {
+    img.fetchPriority = "high";
+  } catch {
+    // older browsers
+  }
+  setImageError(false);
+  const srcUrl = buildImageAttemptUrl(baseUrl, attemptNum);
+  img.src = srcUrl;
+  const ready = attemptNum === 0 && img.complete && img.naturalWidth > 0;
+  if (ready) {
+    setImageLoading(false);
+    preloadUpcomingQuestionImages(attempt.questions, currentIdx);
+    return;
+  }
+  const msg = attemptNum > 0
+    ? `网络波动，正在自动重连加载图像（第 ${attemptNum}/${IMAGE_RETRY_DELAYS_MS.length} 次）…`
+    : "正在加载涂片图像…";
+  setImageLoading(true, msg);
+  imageTimeoutTimer = setTimeout(() => {
+    imageTimeoutTimer = null;
+    if (img.dataset.loadToken !== token) return;
+    if (img.complete && img.naturalWidth > 0) {
+      setImageLoading(false);
+      return;
+    }
+    handleImageLoadFailure(token, baseUrl, true);
+  }, IMAGE_LOAD_TIMEOUT_MS);
+}
+
+async function handleImageLoadFailure(token, baseUrl, isTimeout = false) {
+  clearImageTimers();
+  if (String(imageLoadToken) !== token) return;
+  invalidatePreloadedImage(baseUrl);
+
+  if (!isTimeout && imageRetryCount <= 1 && !isOffline) {
+    const statusCode = await probeImageAuthStatus(baseUrl, token);
+    if (String(imageLoadToken) !== token) return;
+    if (statusCode === 401) {
+      setImageLoading(false);
+      setImageError(true, "登录会话已过期，请先重新登录，系统将自动恢复图像加载。");
+      openSessionModal();
+      return;
+    }
+    if (statusCode === 403) {
+      setImageLoading(false);
+      setImageError(true, "当前账号状态需要刷新，请刷新页面后继续。");
+      return;
+    }
+  }
+
+  if (imageRetryCount < IMAGE_RETRY_DELAYS_MS.length) {
+    const delay = IMAGE_RETRY_DELAYS_MS[imageRetryCount];
+    imageRetryCount += 1;
+    setImageLoading(
+      true,
+      `网络较慢，正在自动重连加载图像（第 ${imageRetryCount}/${IMAGE_RETRY_DELAYS_MS.length} 次）…`,
+    );
+    setImageError(false);
+    imageRetryTimer = setTimeout(() => {
+      imageRetryTimer = null;
+      if (String(imageLoadToken) !== token) return;
+      startImageAttempt(baseUrl, imageRetryCount, token);
+    }, delay);
+    return;
+  }
+
+  setImageLoading(false);
+  setImageError(true, "图像加载失败，请检查网络连接后点击「重新加载图像」。");
 }
 
 function showQuestionImage(url) {
+  clearImageTimers();
   const token = String(++imageLoadToken);
-  const img = $("question-image");
-  img.dataset.loadToken = token;
-  setImageError(false);
-  img.src = url;
-  const ready = img.complete && img.naturalWidth > 0;
-  setImageLoading(!ready);
-  if (ready) preloadUpcomingQuestionImages(attempt.questions, currentIdx);
+  imageCurrentBaseUrl = url;
+  imageRetryCount = 0;
+  startImageAttempt(url, 0, token);
 }
 
 function renderQuestion(idx) {
@@ -841,7 +1014,7 @@ function renderQuestion(idx) {
   };
 
   $("prev-btn").disabled = idx === 0;
-  $("next-btn").disabled = idx === attempt.questions.length - 1;
+  $("next-btn").disabled = idx >= maxReachableIndex();
   renderNav();
   syncFlow();
   updateTimeLabel();
@@ -875,7 +1048,7 @@ function chooseAnswer(value, { force = false } = {}) {
   if (!force && Date.now() < ignoreOptionClicksUntil) return;
   const q = currentQuestion();
   if (LOCK_MODE) {
-    if (awaitingFinalPick(q)) {
+    if (awaitingFinalPick(q) || canReviseFinal(q)) {
       aiPanel.selectFinalByOption(value);
       renderOptions(q);
       syncFlow();
@@ -997,6 +1170,10 @@ function applySavedSnapshots(snapshots, batch) {
     cur.ai_revealed = Boolean(saved.ai_revealed) || cur.ai_revealed;
     cur.ai_final_confirmed = Boolean(saved.ai_final_confirmed) || cur.ai_final_confirmed;
     cur.first_locked = Boolean(saved.first_locked) || cur.first_locked;
+    cur.final_confirm_count = Math.max(
+      cur.final_confirm_count || 0,
+      Number(saved.final_confirm_count || 0),
+    );
     cur.dirty = false;
   }
 }
@@ -1072,6 +1249,14 @@ function createQuizSaveQueue() {
 // 翻页不阻塞在网络请求上：界面先渲染，同步由队列在后台完成。
 function goTo(idx) {
   if (idx < 0 || idx >= attempt.questions.length || idx === currentIdx) return false;
+  if (LOCK_MODE && idx > maxReachableIndex()) {
+    setQuizFeedback("请按顺序完成当前题目后再进入下一题。", "error");
+    return false;
+  }
+  const prevQ = currentQuestion();
+  if (prevQ && canReviseFinal(prevQ)) {
+    aiPanel?.clearPendingFinal?.(prevQ.id);
+  }
   cancelAutoAdvance();
   accrueCurrentTime();
   persistLocal();
@@ -1199,6 +1384,10 @@ async function resolveSession(event) {
     await apiPost("/api/auth/login", { username, password });
     closeSessionModal();
     setSaveState("恢复登录，正在同步...", "muted");
+    const img = $("question-image");
+    if (imageHasError || (img && (!img.complete || img.naturalWidth === 0))) {
+      retryCurrentImage();
+    }
     const saved = await flushAllDirty();
     if (!saved) setQuizFeedback("登录已恢复，但答案尚未同步成功，请点击“立即保存”。", "error");
     else setQuizFeedback("");
@@ -1216,8 +1405,12 @@ async function resolveSession(event) {
 function retryCurrentImage() {
   const q = currentQuestion();
   if (!q) return;
-  const glue = q.image_url.includes("?") ? "&" : "?";
-  showQuestionImage(`${q.image_url}${glue}retry=${Date.now()}`);
+  invalidatePreloadedImage(q.image_url);
+  clearImageTimers();
+  const token = String(++imageLoadToken);
+  imageCurrentBaseUrl = q.image_url;
+  imageRetryCount = 0;
+  startImageAttempt(q.image_url, 1, token);
 }
 
 function openCurrentLightbox() {
@@ -1231,7 +1424,7 @@ function openCurrentLightbox() {
   lightbox.open(q.image_url, {
     caption,
     canPrev: currentIdx > 0,
-    canNext: currentIdx < attempt.questions.length - 1,
+    canNext: currentIdx < maxReachableIndex(),
   });
 }
 
@@ -1307,12 +1500,14 @@ function bindControls() {
     }
   });
   $("question-image").addEventListener("error", (event) => {
-    if (event.target.dataset.loadToken !== String(imageLoadToken)) return;
-    setImageLoading(false);
-    setImageError(true);
+    const token = event.target.dataset.loadToken;
+    if (token !== String(imageLoadToken)) return;
+    handleImageLoadFailure(token, imageCurrentBaseUrl || currentQuestion()?.image_url || "", false);
   });
   $("question-image").addEventListener("load", (event) => {
     if (event.target.dataset.loadToken !== String(imageLoadToken)) return;
+    clearImageTimers();
+    imageRetryCount = 0;
     setImageLoading(false);
     setImageError(false);
     preloadUpcomingQuestionImages(attempt.questions, currentIdx);
@@ -1327,6 +1522,10 @@ function bindControls() {
   });
   window.addEventListener("online", async () => {
     setNetworkState(false);
+    const img = $("question-image");
+    if (attempt && (imageHasError || (img && (!img.complete || img.naturalWidth === 0)))) {
+      retryCurrentImage();
+    }
     if (!attempt || dirtyAnswerCount() === 0) return;
     setSaveState("恢复联网，正在重试...", "muted");
     const saved = await flushAllDirty();
@@ -1345,6 +1544,10 @@ function bindControls() {
       }
     } else {
       resumeTimer();
+      const img = $("question-image");
+      if (attempt && !isOffline && (imageHasError || (img && (!img.complete || img.naturalWidth === 0)))) {
+        retryCurrentImage();
+      }
     }
   });
   window.addEventListener("session:expired", () => {
@@ -1581,7 +1784,7 @@ function bindLightbox() {
       }
     },
     onNext: () => {
-      if (currentIdx < attempt.questions.length - 1) {
+      if (currentIdx < maxReachableIndex()) {
         goTo(currentIdx + 1);
         openCurrentLightbox();
       }

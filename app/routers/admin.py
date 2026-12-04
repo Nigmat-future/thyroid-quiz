@@ -14,10 +14,12 @@ from app.models import (
     CAREER_OTHER,
     ROLE_ADMIN,
     Answer,
+    AnswerFinalRevision,
     Attempt,
     Question,
     Task,
     User,
+    UserBaseline,
 )
 from app.routers.admin_attempts import admin_attempts_router
 from app.schemas import UserAdminUpdate, UserPublic
@@ -47,6 +49,7 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserSummary]:
             profile_complete=user.profile_complete,
             role=user.role,
             trial_arm=user.trial_arm,
+            baseline_completed=user.baseline_completed,
             is_active=user.is_active,
             created_at=user.created_at,
             submitted_attempts=metrics_by_user_id[user.id].submitted_attempts,
@@ -144,9 +147,11 @@ def delete_user(
     if user.id == actor.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能删除自己")
 
-    # 删该用户的 attempts + answers
+    # 删该用户的基线表 + attempts + answers
+    db.execute(delete(UserBaseline).where(UserBaseline.user_id == user_id))
     attempt_ids = list(db.scalars(select(Attempt.id).where(Attempt.user_id == user_id)))
     if attempt_ids:
+        db.execute(delete(AnswerFinalRevision).where(AnswerFinalRevision.attempt_id.in_(attempt_ids)))
         db.execute(delete(Answer).where(Answer.attempt_id.in_(attempt_ids)))
         db.execute(delete(Attempt).where(Attempt.user_id == user_id))
 
@@ -155,6 +160,11 @@ def delete_user(
     for task_id in task_ids:
         task_attempt_ids = list(db.scalars(select(Attempt.id).where(Attempt.task_id == task_id)))
         if task_attempt_ids:
+            db.execute(
+                delete(AnswerFinalRevision).where(
+                    AnswerFinalRevision.attempt_id.in_(task_attempt_ids)
+                )
+            )
             db.execute(delete(Answer).where(Answer.attempt_id.in_(task_attempt_ids)))
             db.execute(delete(Attempt).where(Attempt.task_id == task_id))
         db.execute(delete(Question).where(Question.task_id == task_id))

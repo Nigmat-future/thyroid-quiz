@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import require_profile_complete, require_role
+from app.auth import get_current_user, require_profile_complete, require_role
 from app.config import settings
 from app.db import get_db
 from app.models import (
@@ -35,10 +35,12 @@ from app.models import (
     TRIAL_ARM_LABELS,
     AiSuggestion,
     Answer,
+    AnswerFinalRevision,
     Attempt,
     Question,
     Task,
     User,
+    UserBaseline,
 )
 from app.schemas import AnswerSnapshot, AttemptInProgress
 from app.schemas_teach import (
@@ -47,6 +49,8 @@ from app.schemas_teach import (
     AiSuggestionImport,
     AiSuggestionImportResult,
     AiSuggestionView,
+    BaselineSubmitInput,
+    BaselineView,
     FinalAnswerInput,
     TeachAttemptCreate,
 )
@@ -362,7 +366,12 @@ def confirm_final_answer(
     user: User = Depends(require_profile_complete),
     db: Session = Depends(get_db),
 ) -> AnswerSnapshot:
-    """AI 后复核的第二次作答：看完 AI 建议后维持或修改判读。每题只能确认一次。"""
+    """AI 后复核的第二次作答：看完 AI 建议后维持或修改判读。
+
+    交卷前允许返回修改第二次作答并重新点击确认；每次新的确认都会按序号写入
+    `answer_final_revisions` 表，保留完整的多次锁定轨迹以便分析犹豫程度。
+    首答 (`pre_ai_answer_text` / `first_locked_at`) 永不被修改。
+    """
     attempt = _own_open_attempt(db, attempt_id, user)
     if attempt.mode != MODE_AI_REVIEW:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "只有 AI 后复核模式需要确认最终判读")
@@ -379,16 +388,58 @@ def confirm_final_answer(
     )
     if answer is None or answer.ai_revealed_at is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "请先查看 AI 建议，再确认最终判读")
-    if answer.ai_final_at is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "该题的最终判读已确认，不能再修改")
+
     now = datetime.utcnow()
+    existing_revs = list(
+        db.scalars(
+            select(AnswerFinalRevision)
+            .where(AnswerFinalRevision.answer_id == answer.id)
+            .order_by(AnswerFinalRevision.revision_no.asc(), AnswerFinalRevision.id.asc())
+        ).all()
+    )
+
+    if answer.ai_final_at is not None:
+        if answer.answer_text == payload.answer_text:
+            return to_snapshot(answer, final_confirm_count=max(len(existing_revs), 1))
+        if not existing_revs:
+            # 兼容迁移前已定稿的旧数据：先补写第 1 条确认记录，再追加新修订
+            db.add(
+                AnswerFinalRevision(
+                    answer_id=answer.id,
+                    attempt_id=attempt.id,
+                    question_id=question.id,
+                    revision_no=1,
+                    previous_answer_text=answer.pre_ai_answer_text,
+                    answer_text=answer.answer_text,
+                    confirmed_at=answer.ai_final_at,
+                )
+            )
+            next_rev_no = 2
+        else:
+            next_rev_no = existing_revs[-1].revision_no + 1
+        previous_text = answer.answer_text
+    else:
+        next_rev_no = (existing_revs[-1].revision_no + 1) if existing_revs else 1
+        previous_text = answer.pre_ai_answer_text
+
+    db.add(
+        AnswerFinalRevision(
+            answer_id=answer.id,
+            attempt_id=attempt.id,
+            question_id=question.id,
+            revision_no=next_rev_no,
+            previous_answer_text=previous_text,
+            answer_text=payload.answer_text,
+            confirmed_at=now,
+        )
+    )
     answer.answer_text = payload.answer_text
     answer.ai_final_at = now
     answer.updated_at = now
     attempt.updated_at = now
     db.commit()
     db.refresh(answer)
-    return to_snapshot(answer)
+    return to_snapshot(answer, final_confirm_count=next_rev_no)
 
 
 @teach_router.post(
@@ -712,6 +763,237 @@ def import_ai_suggestions(
     return result
 
 
+# ---------- 受试者知情同意与基线信息表 ----------
+
+
+def _baseline_view(user: User, row: UserBaseline | None) -> BaselineView:
+    if row is None:
+        return BaselineView(
+            completed=user.baseline_completed,
+            completed_at=user.baseline_completed_at,
+        )
+    try:
+        consent = json.loads(row.consent_items_json or "{}")
+    except (TypeError, ValueError):
+        consent = {}
+    try:
+        payload = json.loads(row.payload_json or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    return BaselineView(
+        completed=True,
+        completed_at=user.baseline_completed_at or row.updated_at,
+        consent=consent if isinstance(consent, dict) else {},
+        payload=payload if isinstance(payload, dict) else {},
+    )
+
+
+@teach_router.get("/baseline", response_model=BaselineView)
+def get_my_baseline(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BaselineView:
+    row = db.scalar(select(UserBaseline).where(UserBaseline.user_id == user.id))
+    return _baseline_view(user, row)
+
+
+@teach_router.post("/baseline", response_model=BaselineView, status_code=status.HTTP_201_CREATED)
+def submit_my_baseline(
+    payload: BaselineSubmitInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BaselineView:
+    now = datetime.utcnow()
+    consent_dict = payload.consent.model_dump()
+    data_dict = payload.model_dump(exclude={"consent"})
+    row = db.scalar(select(UserBaseline).where(UserBaseline.user_id == user.id))
+    if row is None:
+        row = UserBaseline(
+            user_id=user.id,
+            consent_confirmed=1,
+            consent_items_json=json.dumps(consent_dict, ensure_ascii=False),
+            payload_json=json.dumps(data_dict, ensure_ascii=False),
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(row)
+    else:
+        row.consent_confirmed = 1
+        row.consent_items_json = json.dumps(consent_dict, ensure_ascii=False)
+        row.payload_json = json.dumps(data_dict, ensure_ascii=False)
+        row.updated_at = now
+
+    if user.baseline_completed_at is None:
+        user.baseline_completed_at = now
+    if not (user.display_name and user.display_name.strip()):
+        user.display_name = payload.name
+    if not (user.work_hospital and user.work_hospital.strip()):
+        user.work_hospital = payload.school
+    db.commit()
+    db.refresh(row)
+    db.refresh(user)
+    return _baseline_view(user, row)
+
+
+_BASELINE_EXPORT_HEADER = [
+    "user_id",
+    "username",
+    "trial_arm",
+    "completed_at",
+    "consent_voluntary",
+    "consent_randomization",
+    "consent_independent",
+    "name",
+    "school",
+    "gender",
+    "age",
+    "hukou",
+    "grade",
+    "major",
+    "major_other",
+    "class_name",
+    "pathology_status",
+    "pathology_score",
+    "imaging_status",
+    "thyroid_learning",
+    "stats_ebm_status",
+    "ai_usage_freq",
+    "used_medical_imaging_ai",
+    "ai_main_purpose",
+    *[f"ai_att_{i}" for i in range(1, 11)],
+    "ai_att_dim1_usage_mean",
+    "ai_att_dim2_trust_mean",
+    "ai_att_dim3_critical_rev_mean",
+    "ai_att_dim4_ethics_mean",
+    "ai_att_total_mean",
+    "academic_rank",
+    "scholarship_or_baoyan",
+    "thyroid_slides_viewed",
+    "ptc_features_familiarity",
+    "microscope_experience",
+    "research_experience",
+    "eye_condition",
+    *[f"cfq_{i}" for i in range(1, 12)],
+    "cfq_physical_score",
+    "cfq_mental_score",
+    "cfq_total_score",
+    "cfq_binary_score",
+]
+
+
+def _fmt_mean(nums: list[int | float]) -> str:
+    return f"{sum(nums) / len(nums):.3f}" if nums else ""
+
+
+def _export_baseline_rows(db: Session) -> Iterator[bytes]:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+
+    def flush() -> bytes:
+        data = buf.getvalue().encode("utf-8")
+        buf.seek(0)
+        buf.truncate()
+        return data
+
+    writer.writerow(_BASELINE_EXPORT_HEADER)
+    yield b"\xef\xbb\xbf" + flush()
+
+    rows = db.execute(
+        select(UserBaseline, User)
+        .join(User, User.id == UserBaseline.user_id)
+        .order_by(UserBaseline.created_at.asc(), UserBaseline.id.asc())
+    ).all()
+    for baseline, user in rows:
+        try:
+            consent = json.loads(baseline.consent_items_json or "{}")
+        except (TypeError, ValueError):
+            consent = {}
+        try:
+            data = json.loads(baseline.payload_json or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        att = data.get("ai_attitude") if isinstance(data.get("ai_attitude"), list) else []
+        att_vals = [int(x) for x in att[:10]] if len(att) >= 10 else []
+        dim1 = _fmt_mean(att_vals[0:3]) if len(att_vals) == 10 else ""
+        dim2 = _fmt_mean(att_vals[3:6]) if len(att_vals) == 10 else ""
+        # 第 7、8 条反向计分（6 - score）
+        dim3_items = [6 - att_vals[6], 6 - att_vals[7]] if len(att_vals) == 10 else []
+        dim3 = _fmt_mean(dim3_items) if dim3_items else ""
+        dim4 = _fmt_mean(att_vals[8:10]) if len(att_vals) == 10 else ""
+        att_total = (
+            _fmt_mean([*att_vals[0:6], *dim3_items, *att_vals[8:10]])
+            if len(att_vals) == 10
+            else ""
+        )
+
+        cfq = data.get("cfq_fatigue") if isinstance(data.get("cfq_fatigue"), list) else []
+        cfq_vals = [int(x) for x in cfq[:11]] if len(cfq) >= 11 else []
+        cfq_phys = str(sum(cfq_vals[0:7])) if len(cfq_vals) == 11 else ""
+        cfq_ment = str(sum(cfq_vals[7:11])) if len(cfq_vals) == 11 else ""
+        cfq_tot = str(sum(cfq_vals)) if len(cfq_vals) == 11 else ""
+        cfq_bin = str(sum(1 for v in cfq_vals if v >= 2)) if len(cfq_vals) == 11 else ""
+
+        completed_at = user.baseline_completed_at or baseline.updated_at
+        writer.writerow(
+            [
+                user.id,
+                user.username,
+                user.trial_arm or "",
+                completed_at.isoformat() if completed_at else "",
+                _flag(bool(consent.get("voluntary"))),
+                _flag(bool(consent.get("randomization"))),
+                _flag(bool(consent.get("independent"))),
+                data.get("name", ""),
+                data.get("school", ""),
+                data.get("gender", ""),
+                data.get("age", ""),
+                data.get("hukou", ""),
+                data.get("grade", ""),
+                data.get("major", ""),
+                data.get("major_other") or "",
+                data.get("class_name", ""),
+                data.get("pathology_status", ""),
+                data.get("pathology_score") or "",
+                data.get("imaging_status", ""),
+                data.get("thyroid_learning", ""),
+                data.get("stats_ebm_status", ""),
+                data.get("ai_usage_freq", ""),
+                data.get("used_medical_imaging_ai", ""),
+                data.get("ai_main_purpose") or "",
+                *(att_vals if len(att_vals) == 10 else [""] * 10),
+                dim1,
+                dim2,
+                dim3,
+                dim4,
+                att_total,
+                data.get("academic_rank", ""),
+                data.get("scholarship_or_baoyan", ""),
+                data.get("thyroid_slides_viewed", ""),
+                data.get("ptc_features_familiarity", ""),
+                data.get("microscope_experience", ""),
+                data.get("research_experience", ""),
+                data.get("eye_condition", ""),
+                *(cfq_vals if len(cfq_vals) == 11 else [""] * 11),
+                cfq_phys,
+                cfq_ment,
+                cfq_tot,
+                cfq_bin,
+            ]
+        )
+        yield flush()
+
+
+@teach_router.get("/baseline/export.csv")
+def export_teach_baselines_csv(
+    _: User = Depends(require_role(ROLE_ADMIN)), db: Session = Depends(get_db)
+) -> StreamingResponse:
+    return StreamingResponse(
+        _export_baseline_rows(db),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="teach_baselines.csv"'},
+    )
+
+
 # ---------- admin：导出人机对照数据 ----------
 
 _EXPORT_HEADER = [
@@ -743,6 +1025,11 @@ _EXPORT_HEADER = [
     "ai_effect",
     "ai_disagree_reason",
     "time_spent_seconds",
+    "final_confirm_count",
+    "final_revision_count",
+    "first_final_answer",
+    "first_final_at",
+    "final_history_json",
 ]
 
 
@@ -771,6 +1058,16 @@ def _export_rows(db: Session) -> Iterator[bytes]:
 
     writer.writerow(_EXPORT_HEADER)
     yield b"\xef\xbb\xbf" + flush()
+
+    revs_by_answer: dict[int, list[AnswerFinalRevision]] = {}
+    for rev in db.scalars(
+        select(AnswerFinalRevision).order_by(
+            AnswerFinalRevision.answer_id.asc(),
+            AnswerFinalRevision.revision_no.asc(),
+            AnswerFinalRevision.id.asc(),
+        )
+    ).all():
+        revs_by_answer.setdefault(rev.answer_id, []).append(rev)
 
     rows = db.execute(
         select(
@@ -812,6 +1109,35 @@ def _export_rows(db: Session) -> Iterator[bytes]:
         effect = ""
         if answer.ai_final_at is not None and pre_correct is not None:
             effect = _AI_EFFECT[(pre_correct, bool(final_correct))]
+        revs = revs_by_answer.get(answer.id, [])
+        confirm_count = len(revs) if revs else (1 if answer.ai_final_at is not None else 0)
+        revision_count = max(0, confirm_count - 1)
+        first_final_answer = (
+            revs[0].answer_text
+            if revs
+            else (answer.answer_text if answer.ai_final_at is not None else "")
+        )
+        first_final_at = (
+            revs[0].confirmed_at.isoformat()
+            if revs
+            else (answer.ai_final_at.isoformat() if answer.ai_final_at else "")
+        )
+        history_json = (
+            json.dumps(
+                [
+                    {
+                        "seq": r.revision_no,
+                        "answer": r.answer_text,
+                        "prev": r.previous_answer_text or "",
+                        "at": r.confirmed_at.isoformat(),
+                    }
+                    for r in revs
+                ],
+                ensure_ascii=False,
+            )
+            if revs
+            else ""
+        )
         writer.writerow(
             [
                 attempt.id,
@@ -842,6 +1168,11 @@ def _export_rows(db: Session) -> Iterator[bytes]:
                 effect,
                 answer.ai_disagree_reason or "",
                 answer.time_spent_seconds,
+                confirm_count,
+                revision_count,
+                first_final_answer,
+                first_final_at,
+                history_json,
             ]
         )
         yield flush()
@@ -855,4 +1186,112 @@ def export_teach_csv(
         _export_rows(db),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="teach_answers.csv"'},
+    )
+
+
+_REVISIONS_EXPORT_HEADER = [
+    "revision_id",
+    "attempt_id",
+    "username",
+    "trial_arm",
+    "task_code",
+    "batch_index",
+    "question_id",
+    "revision_no",
+    "pre_ai_answer",
+    "ai_label",
+    "previous_answer",
+    "answer_text",
+    "agrees_with_ai",
+    "is_correct",
+    "ground_truth",
+    "confirmed_at",
+    "seconds_since_ai_reveal",
+    "seconds_since_prev_confirm",
+]
+
+
+def _export_final_revision_rows(db: Session) -> Iterator[bytes]:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+
+    def flush() -> bytes:
+        data = buf.getvalue().encode("utf-8")
+        buf.seek(0)
+        buf.truncate()
+        return data
+
+    writer.writerow(_REVISIONS_EXPORT_HEADER)
+    yield b"\xef\xbb\xbf" + flush()
+
+    rows = db.execute(
+        select(
+            AnswerFinalRevision,
+            Answer,
+            Attempt,
+            Question,
+            User.username,
+            User.trial_arm,
+            Task.code,
+            AiSuggestion,
+        )
+        .join(Answer, Answer.id == AnswerFinalRevision.answer_id)
+        .join(Attempt, Attempt.id == AnswerFinalRevision.attempt_id)
+        .join(Question, Question.id == AnswerFinalRevision.question_id)
+        .join(User, User.id == Attempt.user_id)
+        .join(Task, Task.id == Attempt.task_id)
+        .outerjoin(AiSuggestion, AiSuggestion.question_id == Question.id)
+        .order_by(
+            Attempt.id.asc(),
+            AnswerFinalRevision.answer_id.asc(),
+            AnswerFinalRevision.revision_no.asc(),
+            AnswerFinalRevision.id.asc(),
+        )
+    )
+    prev_time_by_answer: dict[int, datetime] = {}
+    for rev, answer, attempt, question, username, trial_arm, task_code, suggestion in rows:
+        ai_label = suggestion.suggested_label if suggestion else ""
+        since_reveal = ""
+        if answer.ai_revealed_at and rev.confirmed_at:
+            delta_reveal = max(0.0, (rev.confirmed_at - answer.ai_revealed_at).total_seconds())
+            since_reveal = f"{delta_reveal:.2f}"
+        prev_at = prev_time_by_answer.get(answer.id)
+        since_prev = ""
+        if prev_at and rev.confirmed_at:
+            since_prev = f"{max(0.0, (rev.confirmed_at - prev_at).total_seconds()):.2f}"
+        prev_time_by_answer[answer.id] = rev.confirmed_at
+
+        writer.writerow(
+            [
+                rev.id,
+                attempt.id,
+                username,
+                trial_arm or "",
+                task_code,
+                attempt.batch_index,
+                question.id,
+                rev.revision_no,
+                answer.pre_ai_answer_text or "",
+                ai_label,
+                rev.previous_answer_text or "",
+                rev.answer_text,
+                _flag(rev.answer_text == ai_label) if ai_label else "",
+                _flag(is_answer_correct(rev.answer_text, question.ground_truth)),
+                question.ground_truth,
+                rev.confirmed_at.isoformat(),
+                since_reveal,
+                since_prev,
+            ]
+        )
+        yield flush()
+
+
+@teach_router.get("/final-revisions.csv")
+def export_teach_final_revisions_csv(
+    _: User = Depends(require_role(ROLE_ADMIN)), db: Session = Depends(get_db)
+) -> StreamingResponse:
+    return StreamingResponse(
+        _export_final_revision_rows(db),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="teach_final_revisions.csv"'},
     )

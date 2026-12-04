@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>受试者知情同意与基线信息表 · ThyroMentor</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20260901a">
+  <link rel="stylesheet" href="/static/teach.css?v=20261204a">
+</head>
+<body class="teach teach-baseline-page">
+  <div class="page-backdrop"></div>
+
+  <header class="teach-topbar">
+    <a class="teach-brand" href="/">
+      <svg class="teach-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5 6c5 0 9 4 9 10s-3 10-7 10c-3 0-4-4-4-9S3 6 5 6Z"/>
+        <path d="M27 6c-5 0-9 4-9 10s3 10 7 10c3 0 4-4 4-9S29 6 27 6Z"/>
+        <path d="M13 14h6v5h-6z"/>
+      </svg>
+      <span class="teach-brand-text">
+        <strong>ThyroMentor</strong>
+        <small>甲状腺 FNA 细胞学 AI 教学与评估</small>
+      </span>
+    </a>
+    <nav class="teach-nav" aria-label="主导航">
+      <a href="/teach/baseline" class="nav-link active" aria-current="page">知情同意与基线信息</a>
+    </nav>
+    <span class="teach-user" id="teach-user"></span>
+  </header>
+
+  <main class="page-shell baseline-shell" id="baseline-shell">
+    <header class="baseline-head">
+      <p class="home-kicker">AI 辅助甲状腺乳头状癌病理图像判读研究 · 实验前填写</p>
+      <h1>受试者知情同意与基线信息表</h1>
+      <p class="baseline-sub">约需 3–4 分钟，填写进度自动暂存本机，完成后即可进入图像判读任务。</p>
+    </header>
+
+    <ol class="baseline-stepper" id="baseline-stepper" aria-label="填写步骤">
+      <li class="is-active" data-step-indicator="1"><span>1</span><strong>知情同意</strong></li>
+      <li data-step-indicator="2"><span>2</span><strong>基本与学习背景</strong></li>
+      <li data-step-indicator="3"><span>3</span><strong>AI 态度与近期状态</strong></li>
+    </ol>
+
+    <section class="panel baseline-done-card hidden" id="baseline-already-done">
+      <h2>已完成知情同意与基线信息填写</h2>
+      <p class="brand-copy" id="baseline-done-meta">你的基线资料已安全记录，现在可以直接进入图像判读工作台。</p>
+      <div class="actions">
+        <a href="/" class="btn btn-primary">进入病例作答工作台</a>
+      </div>
+    </section>
+
+    <form id="baseline-form" class="hidden" novalidate>
+      <!-- ==================== 步骤 1：知情同意 ==================== -->
+      <section class="panel baseline-step" data-step="1">
+        <div class="baseline-sec-head">
+          <h2>知情同意与填写说明</h2>
+          <span class="chip chip-muted">步骤 1 / 3</span>
+        </div>
+
+        <div class="consent-box">
+          <p>
+            本研究旨在评估病理图像判读中，<strong>有无人工智能（AI）辅助所产生的效果差异</strong>。您需要先填写本表（约 4 分钟），随后进入图像判读任务。
+          </p>
+          <p>
+            <span class="consent-kv">关于分组：</span>本研究采用随机分组。
+          </p>
+          <p>
+            <span class="consent-kv">关于隐私：</span><strong>采集的姓名仅用于联系，不会泄露相关信息，严格保护个人隐私。</strong>分析时以编码代替姓名，所有结果仅以群体形式呈现和发表。您的作答内容与判读成绩不计入课程考核。
+          </p>
+          <p>
+            <span class="consent-kv">自愿与退出：</span>参加本研究完全自愿，您可以在任何时候退出，无需说明理由，且不会受到任何不利影响。
+          </p>
+        </div>
+
+        <div class="consent-confirm-group" id="field-consent">
+          <p class="consent-confirm-title">填写前请逐项确认（以下三项均为知情同意的组成部分）：</p>
+          <label class="consent-check-card">
+            <input type="checkbox" id="consent-voluntary" name="consent_voluntary">
+            <span>我已阅读并理解上述内容，自愿参加本研究</span>
+          </label>
+          <label class="consent-check-card">
+            <input type="checkbox" id="consent-randomization" name="consent_randomization">
+            <span>我理解本研究采用随机分组，参加与否不影响我的学业评价</span>
+          </label>
+          <label class="consent-check-card">
+            <input type="checkbox" id="consent-independent" name="consent_independent">
+            <span>我承诺按本人实际情况独立填写，不与同学相互讨论</span>
+          </label>
+        </div>
+
+        <div class="baseline-rule-bar">
+          <strong>填答规则：</strong>
+          <span>① 全部选择题均为单选</span>
+          <span>② 学业情况只需勾选大致水平，不必查阅具体分数</span>
+          <span>③ 不确定的项目请选「不清楚」，不要留空</span>
+        </div>
+
+        <div class="baseline-actions">
+          <button type="button" class="btn btn-primary" id="step1-next-btn" disabled>我已确认以上三项，开始填写基线信息 →</button>
+        </div>
+      </section>
+
+      <!-- ==================== 步骤 2：基本信息与学习背景 ==================== -->
+      <section class="panel baseline-step hidden" data-step="2">
+        <div class="baseline-sec-head">
+          <h2>基本信息与学习背景</h2>
+          <span class="chip chip-muted">步骤 2 / 3</span>
+        </div>
+
+        <h3 class="baseline-group-title">一、基本信息</h3>
+
+        <div class="bq-grid-two">
+          <div class="bq-item" data-field="name">
+            <label class="bq-label" for="b-name"><span class="bq-num">1a</span>姓名 *</label>
+            <input id="b-name" name="name" type="text" maxlength="128" placeholder="请填写本人真实姓名" autocomplete="name">
+            <p class="bq-privacy">采集的姓名仅用于联系，不会泄露相关信息，严格保护个人隐私；分析时以编码代替。</p>
+          </div>
+          <div class="bq-item" data-field="school">
+            <label class="bq-label" for="b-school"><span class="bq-num">1b</span>就读院校 *</label>
+            <input id="b-school" name="school" type="text" maxlength="256" placeholder="例如：XX 医科大学">
+          </div>
+        </div>
+
+        <div class="bq-grid-two">
+          <div class="bq-item" data-field="gender">
+            <p class="bq-label"><span class="bq-num">2a</span>性别 *</p>
+            <div class="bq-pills" data-radio-group="gender"></div>
+          </div>
+          <div class="bq-item" data-field="age">
+            <label class="bq-label" for="b-age"><span class="bq-num">2b</span>年龄（周岁） *</label>
+            <input id="b-age" name="age" type="number" min="14" max="80" inputmode="numeric" placeholder="例如：21">
+          </div>
+        </div>
+
+        <div class="bq-item" data-field="hukou">
+          <p class="bq-label"><span class="bq-num">3</span>户籍 *</p>
+          <p class="bq-hint">按户口簿登记的户籍所在地城乡性质填写。</p>
+          <div class="bq-pills" data-radio-group="hukou"></div>
+        </div>
+
+        <div class="bq-item" data-field="grade">
+          <p class="bq-label"><span class="bq-num">4</span>年级 *</p>
+          <div class="bq-pills" data-radio-group="grade"></div>
+        </div>
+
+        <div class="bq-item" data-field="major">
+          <p class="bq-label"><span class="bq-num">5</span>专业 *</p>
+          <div class="bq-pills" data-radio-group="major"></div>
+          <div class="bq-conditional hidden" id="major-other-wrap">
+            <label class="bq-sub-label" for="b-major-other">请填写具体专业名称 *</label>
+            <input id="b-major-other" name="major_other" type="text" maxlength="128" placeholder="请输入专业名称">
+          </div>
+        </div>
+
+        <div class="bq-item" data-field="class_name">
+          <label class="bq-label" for="b-class"><span class="bq-num">6</span>班级 *</label>
+          <input id="b-class" name="class_name" type="text" maxlength="128" placeholder="填写具体班级，如「2023 级临床医学 2 班」">
+        </div>
+
+        <h3 class="baseline-group-title">二、课程学习情况</h3>
+
+        <div class="bq-item" data-field="pathology_status">
+          <p class="bq-label"><span class="bq-num">7</span>病理学修读状态 *</p>
+          <div class="bq-pills" data-radio-group="pathology_status"></div>
+          <div class="bq-conditional hidden" id="pathology-score-wrap" data-field="pathology_score">
+            <p class="bq-sub-label">已修完者，成绩大致在：*</p>
+            <div class="bq-pills" data-radio-group="pathology_score"></div>
+          </div>
+        </div>
+
+        <div class="bq-item" data-field="imaging_status">
+          <p class="bq-label"><span class="bq-num">8</span>医学影像学 / 超声诊断学修读状态 *</p>
+          <div class="bq-pills" data-radio-group="imaging_status"></div>
+        </div>
+
+        <div class="bq-item" data-field="thyroid_learning">
+          <p class="bq-label"><span class="bq-num">9</span>甲状腺 / 内分泌内容学习程度 *</p>
+          <div class="bq-pills" data-radio-group="thyroid_learning"></div>
+        </div>
+
+        <div class="bq-item" data-field="stats_ebm_status">
+          <p class="bq-label"><span class="bq-num">10</span>医学统计学 / 循证医学修读状态 *</p>
+          <p class="bq-hint">影响对 AI 给出的概率值、置信度的理解能力。</p>
+          <div class="bq-pills" data-radio-group="stats_ebm_status"></div>
+        </div>
+
+        <h3 class="baseline-group-title">三、学业、阅片与身体条件 <small>学业情况只需大致位置，不必查阅具体分数</small></h3>
+
+        <div class="bq-item" data-field="academic_rank">
+          <p class="bq-label"><span class="bq-num">13</span>学习成绩在专业中的大致位置 *</p>
+          <div class="bq-pills" data-radio-group="academic_rank"></div>
+        </div>
+
+        <div class="bq-item" data-field="scholarship_or_baoyan">
+          <p class="bq-label"><span class="bq-num">14</span>是否获得过校级及以上奖学金或保研资格 *</p>
+          <div class="bq-pills" data-radio-group="scholarship_or_baoyan"></div>
+        </div>
+
+        <div class="bq-item" data-field="thyroid_slides_viewed">
+          <p class="bq-label"><span class="bq-num">15</span>甲状腺病理图像阅片量 * <span class="bq-inline-hint">（HE 染色切片或镜下视野）</span></p>
+          <div class="bq-pills" data-radio-group="thyroid_slides_viewed"></div>
+        </div>
+
+        <div class="bq-item" data-field="ptc_features_familiarity">
+          <p class="bq-label"><span class="bq-num">16</span>是否认识甲状腺乳头状癌的典型镜下特征 * <span class="bq-inline-hint">（毛玻璃样核、核沟、核内假包涵体等）</span></p>
+          <div class="bq-pills" data-radio-group="ptc_features_familiarity"></div>
+        </div>
+
+        <div class="bq-item" data-field="microscope_experience">
+          <p class="bq-label"><span class="bq-num">17</span>是否在显微镜下看过病理切片 *</p>
+          <div class="bq-pills" data-radio-group="microscope_experience"></div>
+        </div>
+
+        <div class="bq-item" data-field="research_experience">
+          <p class="bq-label"><span class="bq-num">18</span>是否参加过科研项目 / 大创 / 学科竞赛 *</p>
+          <div class="bq-pills" data-radio-group="research_experience"></div>
+        </div>
+
+        <div class="bq-item" data-field="eye_condition">
+          <p class="bq-label"><span class="bq-num">19</span>眼睛情况 * <span class="bq-inline-hint">（按最接近的一项选择）</span></p>
+          <div class="bq-pills" data-radio-group="eye_condition"></div>
+        </div>
+
+        <p class="feedback" id="step2-feedback"></p>
+        <div class="baseline-actions">
+          <button type="button" class="btn" id="step2-prev-btn">← 返回知情同意</button>
+          <button type="button" class="btn btn-primary" id="step2-next-btn">下一步：AI 态度与近期状态 →</button>
+        </div>
+      </section>
+
+      <!-- ==================== 步骤 3：AI 使用经验、态度量表与疲劳量表 ==================== -->
+      <section class="panel baseline-step hidden" data-step="3">
+        <div class="baseline-sec-head">
+          <h2>AI 使用经验与近期状态量表</h2>
+          <span class="chip chip-muted">步骤 3 / 3</span>
+        </div>
+
+        <h3 class="baseline-group-title">四、AI 使用经验</h3>
+
+        <div class="bq-item" data-field="ai_usage_freq">
+          <p class="bq-label"><span class="bq-num">11a</span>AI 工具使用频率 * <span class="bq-inline-hint">（ChatGPT、DeepSeek、豆包、Kimi 等）</span></p>
+          <div class="bq-pills" data-radio-group="ai_usage_freq"></div>
+        </div>
+
+        <div class="bq-item" data-field="used_medical_imaging_ai">
+          <p class="bq-label"><span class="bq-num">11b</span>是否用过医学影像 AI 辅助系统 *</p>
+          <div class="bq-pills" data-radio-group="used_medical_imaging_ai"></div>
+        </div>
+
+        <div class="bq-item" id="ai-purpose-wrap" data-field="ai_main_purpose">
+          <p class="bq-label"><span class="bq-num">11c</span>使用 AI 工具的主要用途 *</p>
+          <div class="bq-pills" data-radio-group="ai_main_purpose"></div>
+        </div>
+
+        <div class="baseline-matrix-head">
+          <div>
+            <h3 class="baseline-group-title" style="margin:0">五、人工智能使用态度量表 <small>10 条目，5 级评定</small></h3>
+            <p class="bq-hint">请根据你近半年的真实情况，对下列陈述逐条评定。无对错之分，请按第一反应作答，不必反复斟酌。</p>
+          </div>
+          <span class="chip chip-muted" id="ai-att-progress">已评定 0 / 10</span>
+        </div>
+        <div id="ai-attitude-root" class="baseline-matrix-root"></div>
+
+        <div class="baseline-matrix-head" style="margin-top:26px">
+          <div>
+            <h3 class="baseline-group-title" style="margin:0">六、最近一周的疲劳情况 <small>11 条目，4 级评定</small></h3>
+            <p class="bq-hint">下面 11 句是描述疲劳的常见说法。请按你<strong>最近一周（含今天）</strong>的实际情况，每条选一个最符合的答案。没有对错，照实填就好。</p>
+          </div>
+          <span class="chip chip-muted" id="cfq-progress">已评定 0 / 11</span>
+        </div>
+        <div id="cfq-fatigue-root" class="baseline-matrix-root"></div>
+
+        <p class="feedback" id="step3-feedback"></p>
+        <div class="baseline-actions">
+          <button type="button" class="btn" id="step3-prev-btn">← 返回上一步</button>
+          <button type="submit" class="btn btn-primary" id="baseline-submit-btn">提交基线信息，进入病例作答</button>
+        </div>
+      </section>
+    </form>
+  </main>
+
+  <script type="module" src="/static/js/teach_nav.js?v=20261127a"></script>
+  <script type="module" src="/static/js/teach_baseline.js?v=20261204a"></script>
+</body>
+</html>

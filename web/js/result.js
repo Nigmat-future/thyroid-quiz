@@ -44,29 +44,40 @@ async function setupTeachNextBatch(result) {
     const tasks = await apiGet("/api/teach/tasks");
     const task = (Array.isArray(tasks) ? tasks : []).find((t) => t.code === result.task_code);
     if (!task) return;
-    const mode = result.mode || "ai_review";
     const batches = task.batches || [];
-    const remaining = batches.filter((b) => b.modes?.[mode]?.status !== "submitted").length;
+    const batchModeOf = (b) => b.effective_mode || result.mode || "independent";
+    const batchStatusOf = (b) => b.modes?.[batchModeOf(b)]?.status || "not_started";
+    const remaining = batches.filter((b) => batchStatusOf(b) !== "submitted").length;
     const remainingEl = $("remaining-batches");
     if (remainingEl) {
       remainingEl.textContent = remaining
-        ? `本任务在「${MODE_LABELS[mode] || mode}」流程下还有 ${remaining} 批待完成。`
-        : "恭喜，本任务全部批次均已提交完成。";
+        ? `你还有 ${remaining} 个部分待完成，系统已自动为你解锁下一部分。`
+        : "恭喜，你已完成「读片训练」与「病理小测」全部内容。";
     }
     const next = batches.find((b) => {
-      const st = b.modes?.[mode]?.status;
+      const m = batchModeOf(b);
       return Number(b.batch_index) > Number(result.batch_index || 0)
-        && st !== "submitted"
-        && (mode === "independent" || b.ai_ready);
+        && batchStatusOf(b) !== "submitted"
+        && b.unlocked !== false
+        && (m === "independent" || b.ai_ready);
     }) || batches.find((b) => {
-      const st = b.modes?.[mode]?.status;
-      return st !== "submitted" && (mode === "independent" || b.ai_ready);
+      const m = batchModeOf(b);
+      return batchStatusOf(b) !== "submitted"
+        && b.unlocked !== false
+        && (m === "independent" || b.ai_ready);
     });
     if (!next) return;
-    const nextState = next.modes?.[mode]?.status;
-    button.textContent = nextState === "in_progress"
-      ? `继续第 ${next.batch_index + 1} 批`
-      : `开始下一批（第 ${next.batch_index + 1} 批）`;
+    const nextMode = batchModeOf(next);
+    const curBatch = batches.find((b) => Number(b.batch_index) === Number(result.batch_index || 0));
+    const curPhase = curBatch?.phase || "training";
+    const nextPhase = next.phase || "training";
+    if (curPhase === "training" && nextPhase === "test") {
+      button.textContent = "「读片训练」已全部完成 · 开始「病理小测」";
+    } else if (nextPhase === "test") {
+      button.textContent = "继续下一批「病理小测」";
+    } else {
+      button.textContent = "继续下一批「读片训练」";
+    }
     button.classList.remove("hidden");
     button.addEventListener("click", async () => {
       button.disabled = true;
@@ -74,7 +85,7 @@ async function setupTeachNextBatch(result) {
         const attempt = await apiPost("/api/teach/attempts", {
           task_code: result.task_code,
           batch_index: Number(next.batch_index),
-          mode,
+          mode: nextMode,
         });
         window.location.href = `/teach/quiz/${attempt.id}`;
       } catch (error) {
@@ -88,8 +99,8 @@ async function setupTeachNextBatch(result) {
   }
 }
 
-async function setupNextBatch(result) {
-  if (result.mode && result.mode !== "independent") {
+async function setupNextBatch(result, isTeaching) {
+  if (isTeaching || (result.mode && result.mode !== "independent")) {
     return setupTeachNextBatch(result);
   }
   const button = $("next-batch-btn");
@@ -256,9 +267,13 @@ async function load() {
   $("review-num").textContent = review;
   $("unclear-num").textContent = unclear;
   $("incorrect-num").textContent = incorrect;
+  if (isTeaching) {
+    $("unclear-num")?.closest(".summary-card")?.classList.add("hidden");
+    $("incorrect-num")?.closest(".summary-card")?.classList.add("hidden");
+  }
   $("submitted-at").textContent = fmt(res.submitted_at);
   renderTeachBehaviorSummary(res, rows);
-  await setupNextBatch(res);
+  await setupNextBatch(res, isTeaching);
 
   if (!lightbox) {
     lightbox = createLightbox({

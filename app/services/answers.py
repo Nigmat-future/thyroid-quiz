@@ -15,7 +15,11 @@ from app.schemas import AnswerInput, AnswerSnapshot, BulkAnswerItem
 MAX_QUESTION_SECONDS = 1800
 
 
-def to_snapshot(answer: Answer) -> AnswerSnapshot:
+def to_snapshot(answer: Answer, *, final_confirm_count: int | None = None) -> AnswerSnapshot:
+    if final_confirm_count is None:
+        count = 1 if answer.ai_final_at is not None else 0
+    else:
+        count = max(int(final_confirm_count), 1 if answer.ai_final_at is not None else 0)
     return AnswerSnapshot(
         question_id=answer.question_id,
         answer_text=answer.answer_text,
@@ -29,6 +33,7 @@ def to_snapshot(answer: Answer) -> AnswerSnapshot:
         ai_final_confirmed=answer.ai_final_at is not None,
         ai_disagree_reason=answer.ai_disagree_reason or "",
         first_locked=answer.first_locked_at is not None,
+        final_confirm_count=count,
     )
 
 

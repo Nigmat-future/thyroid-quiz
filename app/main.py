@@ -114,6 +114,12 @@ def create_app() -> FastAPI:
 
     app.add_api_route("/", _home, include_in_schema=False, methods=["GET"])
     app.add_api_route(
+        "/teach/baseline",
+        _page("teach_baseline.html"),
+        include_in_schema=False,
+        methods=["GET"],
+    )
+    app.add_api_route(
         "/teach/quiz/{attempt_id}",
         _page("teach_quiz.html"),
         include_in_schema=False,

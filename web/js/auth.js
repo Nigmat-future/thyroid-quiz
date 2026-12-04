@@ -2,7 +2,7 @@
 import { apiPost } from "./api.js";
 import { bindCareerStageField, readCareerFields } from "./career.js";
 import { bindHospitalSuggest } from "./hospitals.js";
-import { applyTeachingSiteChrome } from "./site_brand.js";
+import { applyTeachingSiteChrome, isTeachingSite } from "./site_brand.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,9 +86,14 @@ function bindLogin() {
     }
     disable(form, true);
     try {
-      await apiPost("/api/auth/login", payload);
+      const user = await apiPost("/api/auth/login", payload);
+      const teaching = await isTeachingSite();
       showFeedback("登录成功，跳转中…", "success");
-      window.location.href = "/";
+      if (teaching && user?.role === "doctor" && !user?.baseline_completed) {
+        window.location.href = "/teach/baseline";
+      } else {
+        window.location.href = "/";
+      }
     } catch (err) {
       showFeedback(err.message || "登录失败");
       disable(form, false);
@@ -132,9 +137,14 @@ function bindRegister() {
 
     disable(form, true);
     try {
-      await apiPost("/api/auth/register", { username, password, ...profile });
+      const user = await apiPost("/api/auth/register", { username, password, ...profile });
+      const teaching = await isTeachingSite();
       showFeedback("注册成功，跳转中…", "success");
-      window.location.href = "/";
+      if (teaching && user?.role === "doctor" && !user?.baseline_completed) {
+        window.location.href = "/teach/baseline";
+      } else {
+        window.location.href = "/";
+      }
     } catch (err) {
       showFeedback(err.message || "注册失败");
       disable(form, false);

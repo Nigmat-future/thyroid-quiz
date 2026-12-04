@@ -17,6 +17,7 @@ from app.models import (
     ROLE_AUTHOR,
     ROLE_DOCTOR,
     Answer,
+    AnswerFinalRevision,
     Attempt,
     Question,
     Task,
@@ -314,6 +315,7 @@ def delete_task(
     # 先清掉关联答题（answers→attempts），再删任务（questions 由 ORM 级联）。
     # 否则 attempts 会变成孤儿（SQLite 不强制外键）或触发外键冲突（Postgres）。
     attempt_ids = select(Attempt.id).where(Attempt.task_id == task.id)
+    db.execute(delete(AnswerFinalRevision).where(AnswerFinalRevision.attempt_id.in_(attempt_ids)))
     db.execute(delete(Answer).where(Answer.attempt_id.in_(attempt_ids)))
     db.execute(delete(Attempt).where(Attempt.task_id == task.id))
     db.delete(task)  # cascade 删 questions
@@ -500,21 +502,29 @@ def _etag_matches(header_value: str | None, etag: str) -> bool:
     return False
 
 
-@storage_router.get("/{image_path:path}")
+@storage_router.api_route("/{image_path:path}", methods=["GET", "HEAD"])
 def serve_image(
     image_path: str,
     request: Request,
     _: User = Depends(require_profile_complete),
 ) -> Response:
-    """登录用户才能拉图。M2 起替换 StaticFiles 直挂的 /storage。"""
+    """登录用户才能拉图。支持 GET 与 HEAD（供前端断线/登录态探测与自动重试）。"""
     target = resolve_image_path(image_path)
     etag = f'"{target.stem}"'
     headers = {
         "Cache-Control": IMAGE_CACHE_CONTROL,
         "ETag": etag,
+        "X-Content-Type-Options": "nosniff",
     }
     if _etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    if request.method == "HEAD":
+        headers["Content-Length"] = str(target.stat().st_size)
+        return Response(
+            status_code=status.HTTP_200_OK,
+            media_type=media_type_of(target),
+            headers=headers,
+        )
     return FileResponse(
         target,
         media_type=media_type_of(target),

@@ -1,34 +1,30 @@
-// 教学评估站首页：四组随机对照。前 5 批为训练（按组提供 AI），后 5 批为测试（全部独立判读），按顺序解锁。
+// 教学评估站首页：两阶段顺序入口（阶段一「读片训练」前 500 题 → 阶段二「病理小测」后 500 题）。
+// 底层仍按 100 题/批顺序推进、每人独立随机题序，受试者端不平铺展示全部批次。
 import { apiGet, apiPost, fetchMe } from "./api.js";
 import { ensureProfileComplete, isProfileIncomplete } from "./profile.js";
 
 const $ = (id) => document.getElementById(id);
 const UNIFIED_MODE = "ai_review";
-const TRIAL_ARM_META = {
-  g1_ai0: {
-    label: "第一组",
-    chipClass: "chip-muted",
-    desc: "你被随机分到第一组：全部 1,000 题均独立判读，不显示 AI 建议。",
+
+const STAGE_META = {
+  training: {
+    stepTag: "阶段一",
+    title: "读片训练",
+    desc: "前 500 例甲状腺病理图像判读训练。系统按顺序逐例呈现，支持随时中断并自动保存进度。",
+    startLabel: "开始读片训练",
+    continueLabel: "继续读片训练",
   },
-  g2_ai100: {
-    label: "第二组",
-    chipClass: "chip-ai",
-    desc: "你被随机分到第二组：第 1 批 100 题提供 AI 建议；第 2–10 批共 900 题独立判读。",
-  },
-  g3_ai300: {
-    label: "第三组",
-    chipClass: "chip-ai",
-    desc: "你被随机分到第三组：第 1–3 批共 300 题提供 AI 建议；第 4–10 批共 700 题独立判读。",
-  },
-  g4_ai500: {
-    label: "第四组",
-    chipClass: "chip-ai",
-    desc: "你被随机分到第四组：第 1–5 批共 500 题提供 AI 建议；第 6–10 批共 500 题独立判读。",
+  test: {
+    stepTag: "阶段二",
+    title: "病理小测",
+    desc: "后 500 例独立判读测评。完成「读片训练」全部题目后自动解锁，全程独立判读。",
+    startLabel: "开始病理小测",
+    continueLabel: "继续病理小测",
   },
 };
-const PHASE_LABEL = { training: "训练", test: "测试" };
-const taskFilters = new Map(); // task.code -> "all" | "todo" | "in_progress" | "submitted"
+
 let cachedTasks = [];
+let currentMe = null;
 
 function activeModeOf(batch) {
   return batch?.effective_mode || UNIFIED_MODE;
@@ -37,10 +33,6 @@ function activeModeOf(batch) {
 function isBatchPlayable(batch) {
   const modeOk = activeModeOf(batch) === "independent" || Boolean(batch?.ai_ready);
   return modeOk && batch?.unlocked !== false;
-}
-
-function batchAiNote(batch) {
-  return batch.ai_count ? "本批全部含 AI" : "全部独立判读";
 }
 
 function escapeHtml(s) {
@@ -54,42 +46,91 @@ function batchProgressCount(state) {
   return Number.isFinite(Number(state.completed)) ? Number(state.completed) : Number(state.answered || 0);
 }
 
-function summarizeTasks(tasks) {
-  let totalBatches = 0;
-  let submittedBatches = 0;
+function summarizeStage(task, batches, phaseKey) {
+  const list = batches.filter((b) => (b.phase || "training") === phaseKey);
   let totalQuestions = 0;
   let completedQuestions = 0;
-  let resumeTarget = null;
-  let nextFreshTarget = null;
+  let submittedBatches = 0;
+  let activeBatch = null;
+  let activeState = null;
+  let activeDone = 0;
+  let activeMode = UNIFIED_MODE;
+  let hasUnlocked = false;
+  const submittedRecords = [];
 
-  for (const task of tasks) {
-    for (const batch of task.batches || []) {
-      const mode = activeModeOf(batch);
-      totalBatches += 1;
-      totalQuestions += Number(batch.total || 0);
-      const state = batch.modes?.[mode] || { status: "not_started", answered: 0, completed: 0 };
-      const done = state.status === "submitted" ? Number(batch.total || 0) : batchProgressCount(state);
-      completedQuestions += done;
-      if (state.status === "submitted") {
-        submittedBatches += 1;
-      } else if (state.status === "in_progress" && isBatchPlayable(batch) && !resumeTarget) {
-        resumeTarget = { task, batch, state, done, mode };
-      } else if (state.status === "not_started" && isBatchPlayable(batch) && !nextFreshTarget) {
-        nextFreshTarget = { task, batch, state, done: 0, mode };
+  for (const batch of list) {
+    const mode = activeModeOf(batch);
+    const state = batch.modes?.[mode] || { status: "not_started", answered: 0, completed: 0 };
+    const total = Number(batch.total || 0);
+    const done = state.status === "submitted" ? total : batchProgressCount(state);
+    totalQuestions += total;
+    completedQuestions += done;
+    if (batch.unlocked !== false) hasUnlocked = true;
+
+    if (state.status === "submitted") {
+      submittedBatches += 1;
+      if (state.attempt_id) {
+        submittedRecords.push({
+          batchIndex: batch.batch_index,
+          attemptId: state.attempt_id,
+          total,
+          phaseKey,
+        });
       }
+    } else if (!activeBatch && isBatchPlayable(batch)) {
+      activeBatch = batch;
+      activeState = state;
+      activeDone = done;
+      activeMode = mode;
     }
   }
 
+  const allDone = list.length > 0 && submittedBatches === list.length;
+  const locked = list.length > 0 && !allDone && !hasUnlocked;
+  const inProgress = Boolean(
+    !allDone && (completedQuestions > 0 || activeState?.status === "in_progress"),
+  );
   const pct = totalQuestions > 0 ? Math.min(100, Math.round((completedQuestions / totalQuestions) * 100)) : 0;
+
   return {
-    totalBatches,
+    phaseKey,
+    task,
+    batches: list,
+    totalBatches: list.length,
     submittedBatches,
     totalQuestions,
     completedQuestions,
     pct,
-    primaryTarget: resumeTarget || nextFreshTarget,
-    isResuming: Boolean(resumeTarget),
+    allDone,
+    locked,
+    inProgress,
+    activeBatch,
+    activeState,
+    activeDone,
+    activeMode,
+    submittedRecords,
   };
+}
+
+function summarizeAll(tasks) {
+  let totalQuestions = 0;
+  let completedQuestions = 0;
+  let primaryStage = null;
+
+  for (const task of tasks) {
+    const batches = task.batches || [];
+    const training = summarizeStage(task, batches, "training");
+    const test = summarizeStage(task, batches, "test");
+    totalQuestions += training.totalQuestions + test.totalQuestions;
+    completedQuestions += training.completedQuestions + test.completedQuestions;
+    if (!primaryStage) {
+      if (training.activeBatch) primaryStage = training;
+      else if (test.activeBatch) primaryStage = test;
+    }
+  }
+
+  const pct = totalQuestions > 0 ? Math.min(100, Math.round((completedQuestions / totalQuestions) * 100)) : 0;
+  return { totalQuestions, completedQuestions, pct, primaryStage };
 }
 
 function renderResumeBanner(tasks) {
@@ -99,57 +140,50 @@ function renderResumeBanner(tasks) {
     banner.classList.add("hidden");
     return;
   }
-  const summary = summarizeTasks(tasks);
+  const summary = summarizeAll(tasks);
   banner.classList.remove("hidden");
 
-  // 窄屏且已有作答进度时自动折叠三步说明，让批次入口直接出现在首屏。
-  const details = $("protocol-details");
-  if (details && summary.completedQuestions > 0 && window.matchMedia?.("(max-width: 760px)").matches) {
-    details.open = false;
+  const full = tasks.some((t) => t.enrollment_full);
+  const stage = summary.primaryStage;
+  const meta = stage ? STAGE_META[stage.phaseKey] : null;
+
+  let ctaHtml;
+  if (full) {
+    ctaHtml = `<span class="chip chip-muted">名额已满</span>`;
+  } else if (stage && stage.activeBatch && meta) {
+    const label = stage.inProgress
+      ? `${meta.continueLabel}（${stage.completedQuestions} / ${stage.totalQuestions}）`
+      : meta.startLabel;
+    ctaHtml = `
+      <button type="button" class="btn btn-primary resume-cta"
+        data-code="${escapeHtml(stage.task.code)}"
+        data-batch="${stage.activeBatch.batch_index}"
+        data-mode="${escapeHtml(stage.activeMode)}">${escapeHtml(label)}</button>`;
+  } else {
+    ctaHtml = `<span class="chip chip-success">全部题目已完成</span>`;
   }
 
-  const target = summary.primaryTarget;
-  const ctaHtml = target
-    ? `<button type="button" class="btn btn-primary resume-cta"
-        data-code="${escapeHtml(target.task.code)}"
-        data-batch="${target.batch.batch_index}"
-        data-mode="${escapeHtml(target.mode)}">
-        ${summary.isResuming
-          ? `继续第 ${target.batch.batch_index + 1} 批（已完成 ${target.done}/${target.batch.total}）`
-          : `开始第 ${target.batch.batch_index + 1} 批（共 ${target.batch.total} 题）`}
-      </button>`
-    : `<span class="chip chip-success">全部可用批次已提交</span>`;
-
-  const armKey = tasks.find((t) => t.trial_arm)?.trial_arm || "";
-  const armMeta = TRIAL_ARM_META[armKey];
-  const full = tasks.some((t) => t.enrollment_full);
-  const armStrip = armMeta
-    ? `<p class="resume-arm-note"><span class="chip ${armMeta.chipClass}">${escapeHtml(armMeta.label)}</span> ${escapeHtml(armMeta.desc)}</p>`
-    : full
-      ? `<p class="resume-arm-note"><span class="chip chip-muted">名额已满</span> 本研究四个组的名额均已满，暂不能开始作答。</p>`
-      : "";
-
-  const subtitle = target
-    ? `${escapeHtml(target.task.name)} · 自动保存已开启，支持电脑与手机无缝续答`
-    : "你已完成当前开放的所有训练批次，可在下方查看各批提交记录。";
+  const subtitle = full
+    ? "本研究分组名额已满，暂不能开始作答，请联系研究者。"
+    : stage && meta
+      ? `当前阶段：${meta.stepTag} · ${meta.title}（系统按顺序自动推进，实时保存防丢）`
+      : "恭喜，你已完成「读片训练」与「病理小测」全部题目。";
 
   banner.innerHTML = `
     <div class="resume-banner-main">
       <div class="resume-stats">
         <div class="resume-stat-primary">
-          <span class="resume-eyebrow">整体训练进度</span>
+          <span class="resume-eyebrow">整体进度</span>
           <strong>${summary.completedQuestions} <small>/ ${summary.totalQuestions} 例</small></strong>
         </div>
         <div class="resume-stat-meta">
-          <span>已完成批次 <strong>${summary.submittedBatches} / ${summary.totalBatches}</strong></span>
-          <span>完成度 <strong>${summary.pct}%</strong></span>
+          <span>总完成度 <strong>${summary.pct}%</strong></span>
         </div>
       </div>
       <div class="progress-bar resume-progress-bar" role="progressbar" aria-valuenow="${summary.pct}" aria-valuemin="0" aria-valuemax="100">
         <div class="progress-fill" style="width:${summary.pct}%"></div>
       </div>
-      <p class="resume-subtitle">${subtitle}</p>
-      ${armStrip}
+      <p class="resume-subtitle">${escapeHtml(subtitle)}</p>
     </div>
     <div class="resume-banner-action">
       ${ctaHtml}
@@ -158,116 +192,154 @@ function renderResumeBanner(tasks) {
   banner.querySelector("button[data-mode]")?.addEventListener("click", (e) => start(e.currentTarget));
 }
 
-function modeCell(task, batch, mode) {
-  const state = batch.modes[mode];
-  const done = batchProgressCount(state);
-  if (state.status === "submitted") {
-    return `
-      <div class="batch-action-cell">
-        <span class="batch-state-badge is-done">已提交 · ${batch.total}/${batch.total}</span>
-        <a class="btn" href="/result/${state.attempt_id}">查看记录</a>
-      </div>`;
+function stageCardHtml(stage, enrollmentFull) {
+  if (!stage.totalBatches) return "";
+  const meta = STAGE_META[stage.phaseKey];
+  let badgeClass = "chip-muted";
+  let badgeText = "未开始";
+  if (stage.allDone) {
+    badgeClass = "chip-success";
+    badgeText = "已完成";
+  } else if (stage.locked) {
+    badgeClass = "chip-muted";
+    badgeText = "待解锁";
+  } else if (stage.inProgress) {
+    badgeClass = "chip-ai";
+    badgeText = "进行中";
   }
-  if (batch.unlocked === false) {
-    return `
-      <div class="batch-action-cell">
-        <span class="mode-unavailable">完成上一批后解锁</span>
-      </div>`;
+
+  let unitNote = "";
+  if (stage.allDone) {
+    unitNote = `全部 ${stage.totalQuestions} 例已提交归档`;
+  } else if (stage.locked) {
+    unitNote = "需先完成「读片训练」全部题目后自动解锁";
+  } else if (stage.activeBatch) {
+    const posInStage = stage.batches.findIndex((b) => b.batch_index === stage.activeBatch.batch_index) + 1;
+    unitNote = `当前单元：第 ${posInStage} / ${stage.totalBatches} 部分（本部分 ${stage.activeDone}/${stage.activeBatch.total} 例）`;
+  } else {
+    unitNote = "当前部分尚未就绪，请稍候";
   }
-  if (!isBatchPlayable(batch)) {
-    return `
-      <div class="batch-action-cell">
-        <span class="mode-unavailable">AI 建议待导入</span>
-      </div>`;
+
+  let actionHtml;
+  if (enrollmentFull) {
+    actionHtml = `<button type="button" class="btn stage-cta" disabled>研究名额已满</button>`;
+  } else if (stage.allDone) {
+    actionHtml = `<span class="stage-done-note">已完成全部 ${stage.totalQuestions} 例</span>`;
+  } else if (stage.locked) {
+    actionHtml = `<button type="button" class="btn stage-cta" disabled>完成「读片训练」后解锁</button>`;
+  } else if (stage.activeBatch) {
+    const label = stage.inProgress
+      ? `${meta.continueLabel}（${stage.completedQuestions}/${stage.totalQuestions}）`
+      : meta.startLabel;
+    actionHtml = `
+      <button type="button" class="btn ${stage.inProgress || stage.phaseKey === "training" ? "btn-primary" : "btn-outline-ink"} stage-cta"
+        data-code="${escapeHtml(stage.task.code)}"
+        data-batch="${stage.activeBatch.batch_index}"
+        data-mode="${escapeHtml(stage.activeMode)}">${escapeHtml(label)}</button>`;
+  } else {
+    actionHtml = `<button type="button" class="btn stage-cta" disabled>等待题目就绪</button>`;
   }
-  const inProg = state.status === "in_progress";
-  const pct = batch.total ? Math.min(100, Math.round((done / batch.total) * 100)) : 0;
-  const label = inProg ? `继续作答（${done}/${batch.total}）` : "开始作答";
+
+  const cardStateClass = stage.allDone
+    ? "is-stage-done"
+    : stage.locked
+      ? "is-stage-locked"
+      : stage.inProgress
+        ? "is-stage-active"
+        : "";
+
   return `
-    <div class="batch-action-cell">
-      <div class="batch-mini-progress">
-        <span class="batch-state-badge ${inProg ? "is-active" : ""}">${inProg ? `进行中 · 已完成 ${done}/${batch.total}` : `未开始 · 共 ${batch.total} 题`}</span>
-        ${inProg ? `<div class="batch-mini-bar"><div style="width:${pct}%"></div></div>` : ""}
+    <article class="stage-card ${cardStateClass}" data-stage="${escapeHtml(stage.phaseKey)}">
+      <div class="stage-card-top">
+        <span class="stage-step-tag">${escapeHtml(meta.stepTag)}</span>
+        <span class="chip ${badgeClass}">${escapeHtml(badgeText)}</span>
       </div>
-      <button type="button" class="btn ${inProg ? "btn-primary" : "btn-outline-ink"}"
-        data-code="${escapeHtml(task.code)}" data-batch="${batch.batch_index}" data-mode="${mode}">${label}</button>
-    </div>`;
-}
-
-function filterBatches(batches, filter) {
-  if (filter === "todo") {
-    return batches.filter((b) => b.modes?.[activeModeOf(b)]?.status !== "submitted");
-  }
-  if (filter === "in_progress") {
-    return batches.filter((b) => b.modes?.[activeModeOf(b)]?.status === "in_progress");
-  }
-  if (filter === "submitted") {
-    return batches.filter((b) => b.modes?.[activeModeOf(b)]?.status === "submitted");
-  }
-  return batches;
-}
-
-function taskCard(task) {
-  const armMeta = TRIAL_ARM_META[task.trial_arm || ""];
-  const flowLabel = "作答";
-  const activeFilter = taskFilters.get(task.code) || "all";
-  const allBatches = task.batches || [];
-  const submittedCount = allBatches.filter((b) => b.modes?.[activeModeOf(b)]?.status === "submitted").length;
-  const inProgressCount = allBatches.filter((b) => b.modes?.[activeModeOf(b)]?.status === "in_progress").length;
-  const todoCount = allBatches.length - submittedCount;
-  const visibleBatches = filterBatches(allBatches, activeFilter);
-
-  const filterBar = allBatches.length > 3 ? `
-    <div class="batch-filter-bar" role="tablist" aria-label="批次状态筛选">
-      <button type="button" class="filter-pill ${activeFilter === "all" ? "active" : ""}" data-task="${escapeHtml(task.code)}" data-filter="all">全部 (${allBatches.length})</button>
-      <button type="button" class="filter-pill ${activeFilter === "todo" ? "active" : ""}" data-task="${escapeHtml(task.code)}" data-filter="todo">待完成 (${todoCount})</button>
-      ${inProgressCount ? `<button type="button" class="filter-pill ${activeFilter === "in_progress" ? "active" : ""}" data-task="${escapeHtml(task.code)}" data-filter="in_progress">进行中 (${inProgressCount})</button>` : ""}
-      <button type="button" class="filter-pill ${activeFilter === "submitted" ? "active" : ""}" data-task="${escapeHtml(task.code)}" data-filter="submitted">已提交 (${submittedCount})</button>
-    </div>` : "";
-
-  const rows = visibleBatches.length
-    ? visibleBatches.map((batch) => {
-      const batchMode = activeModeOf(batch);
-      const state = batch.modes?.[batchMode];
-      const rowClass = state?.status === "in_progress"
-        ? "is-row-active"
-        : state?.status === "submitted"
-          ? "is-row-done"
-          : "";
-      return `
-        <tr class="${rowClass}">
-          <th scope="row">
-            <span class="batch-name">第 ${batch.batch_index + 1} 批 · ${escapeHtml(PHASE_LABEL[batch.phase] || "")}</span>
-            <span class="history-subtext">${batch.total} 题 · ${escapeHtml(batchAiNote(batch))}</span>
-          </th>
-          <td data-label="${escapeHtml(flowLabel)}">${modeCell(task, batch, batchMode)}</td>
-        </tr>`;
-    }).join("")
-    : `<tr><td colspan="2" class="batch-empty-cell">当前筛选下暂无批次。</td></tr>`;
-
-  const armChip = armMeta
-    ? `<span class="chip ${armMeta.chipClass}">${escapeHtml(armMeta.label)}</span>`
-    : "";
-
-  return `
-    <article class="task-card">
-      <div class="task-card-head">
-        <div>
-          <div class="task-title-row">
-            <h3>${escapeHtml(task.name)}</h3>
-            ${armChip}
-          </div>
+      <h3 class="stage-card-title">${escapeHtml(meta.title)}</h3>
+      <p class="stage-card-desc">${escapeHtml(meta.desc)}</p>
+      <div class="stage-progress-box">
+        <div class="stage-progress-meta">
+          <strong>${stage.completedQuestions} <small>/ ${stage.totalQuestions} 例</small></strong>
+          <span>${stage.pct}%</span>
         </div>
-        <span class="task-batch-summary">已完成 <strong>${submittedCount}</strong> / ${allBatches.length} 批</span>
+        <div class="progress-bar">
+          <div class="progress-fill" style="width:${stage.pct}%"></div>
+        </div>
+        <p class="stage-unit-note">${escapeHtml(unitNote)}</p>
       </div>
-      ${filterBar}
+      <div class="stage-card-foot">
+        ${actionHtml}
+      </div>
+    </article>`;
+}
+
+function submittedRecordsHtml(training, test) {
+  const all = [...training.submittedRecords, ...test.submittedRecords];
+  if (!all.length) return "";
+  const items = all.map((rec) => {
+    const meta = STAGE_META[rec.phaseKey] || { title: "" };
+    const localIdx = rec.phaseKey === "training"
+      ? training.batches.findIndex((b) => b.batch_index === rec.batchIndex) + 1
+      : test.batches.findIndex((b) => b.batch_index === rec.batchIndex) + 1;
+    return `
+      <li>
+        <span>${escapeHtml(meta.title)} · 第 ${localIdx} 部分（${rec.total} 例）</span>
+        <a class="btn" href="/result/${rec.attemptId}">查看记录</a>
+      </li>`;
+  }).join("");
+  return `
+    <details class="submitted-records-card">
+      <summary>已提交记录（${all.length} 份）</summary>
+      <ul class="submitted-records-list">${items}</ul>
+    </details>`;
+}
+
+function adminBatchPreviewHtml(task) {
+  if (!currentMe || currentMe.role === "doctor") return "";
+  const rows = (task.batches || []).map((batch) => {
+    const mode = activeModeOf(batch);
+    const state = batch.modes?.[mode] || { status: "not_started", completed: 0 };
+    const phaseText = batch.phase === "test" ? "病理小测" : "读片训练";
+    const aiText = batch.ai_count ? "含 AI" : "独立";
+    const statusText = state.status === "submitted"
+      ? `已提交`
+      : state.status === "in_progress"
+        ? `进行中 (${batchProgressCount(state)}/${batch.total})`
+        : "未开始";
+    const action = state.status === "submitted"
+      ? `<a class="btn" href="/result/${state.attempt_id}">查看记录</a>`
+      : `<button type="button" class="btn btn-outline-ink" data-code="${escapeHtml(task.code)}" data-batch="${batch.batch_index}" data-mode="${escapeHtml(mode)}">进入</button>`;
+    return `<tr><td>第 ${batch.batch_index + 1} 批 · ${phaseText}</td><td>${batch.total} 题 · ${aiText}</td><td>${statusText}</td><td>${action}</td></tr>`;
+  }).join("");
+  return `
+    <details class="submitted-records-card admin-batch-preview">
+      <summary>管理员预览：按底层批次进入（仅管理员 / 作者可见）</summary>
       <div class="table-scroll">
         <table class="history-table mode-table">
-          <thead><tr><th>批次（1–5 训练 · 6–10 测试）</th><th>作答（每题提交后不可修改；含 AI 的题：首答 → 查看 AI → 终答）</th></tr></thead>
+          <thead><tr><th>批次</th><th>配置</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
-    </article>`;
+    </details>`;
+}
+
+function taskCard(task) {
+  const batches = task.batches || [];
+  const training = summarizeStage(task, batches, "training");
+  const test = summarizeStage(task, batches, "test");
+
+  return `
+    <section class="task-stage-section">
+      <div class="task-stage-head">
+        <h2>${escapeHtml(task.name)}</h2>
+        <span class="task-batch-summary">共 ${task.n_questions} 例 · 分两个阶段顺序完成</span>
+      </div>
+      <div class="stage-grid">
+        ${stageCardHtml(training, task.enrollment_full)}
+        ${stageCardHtml(test, task.enrollment_full)}
+      </div>
+      ${submittedRecordsHtml(training, test)}
+      ${adminBatchPreviewHtml(task)}
+    </section>`;
 }
 
 async function start(button) {
@@ -302,12 +374,6 @@ function paintTaskList() {
   root.querySelectorAll("button[data-mode]").forEach((button) => {
     button.addEventListener("click", () => start(button));
   });
-  root.querySelectorAll("button[data-filter]").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      taskFilters.set(pill.dataset.task, pill.dataset.filter);
-      paintTaskList();
-    });
-  });
 }
 
 async function renderTasks() {
@@ -328,16 +394,21 @@ async function render() {
     $("auth-state").innerHTML = `
       <div class="unauth-hero">
         <p class="home-kicker">ThyroMentor · 细胞学人机协同教学平台</p>
-        <h2>登录后开始甲状腺 FNA 读片训练</h2>
-        <p class="brand-copy">平台支持电脑与手机同步作答，实时保存每道涂片的首答、ThyroMentor 五档校准解析与复核定稿。</p>
+        <h2>登录后开始甲状腺病理图像读片任务</h2>
+        <p class="brand-copy">平台支持电脑与手机同步作答，实时保存每道涂片的判读记录，顺序完成「读片训练」与「病理小测」。</p>
         <div class="actions">
           <a href="/login" class="btn btn-primary">登录账号</a>
-          <a href="/register" class="btn">注册学员/医师账号</a>
+          <a href="/register" class="btn">注册学员账号</a>
         </div>
       </div>`;
     return;
   }
   if (isProfileIncomplete(me)) me = await ensureProfileComplete(me);
+  currentMe = me;
+  if (me.role === "doctor" && !me.baseline_completed) {
+    window.location.href = "/teach/baseline";
+    return;
+  }
   $("body-after-auth").classList.remove("hidden");
   await renderTasks();
 }

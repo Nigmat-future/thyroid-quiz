@@ -122,10 +122,15 @@ class User(Base):
     physician_title: Mapped[str | None] = mapped_column(String(64), nullable=True)
     role: Mapped[str] = mapped_column(String(16), nullable=False, default=ROLE_DOCTOR)
     trial_arm: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    baseline_completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     is_active: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False
     )
+
+    @property
+    def baseline_completed(self) -> bool:
+        return self.baseline_completed_at is not None
 
     @property
     def profile_complete(self) -> bool:
@@ -352,6 +357,59 @@ class Answer(Base):
 
     attempt: Mapped[Attempt] = relationship("Attempt", back_populates="answers")
     question: Mapped[Question] = relationship("Question", foreign_keys=[question_id])
+    final_revisions: Mapped[list[AnswerFinalRevision]] = relationship(
+        "AnswerFinalRevision",
+        back_populates="answer",
+        cascade="all, delete-orphan",
+        order_by="AnswerFinalRevision.revision_no",
+    )
+
+
+class AnswerFinalRevision(Base):
+    """AI 后复核第二次作答（终答）的每次确认/锁定历史，用于分析受试者犹豫程度。"""
+
+    __tablename__ = "answer_final_revisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    answer_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("answers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    attempt_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("attempts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    question_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("questions.id"), nullable=False, index=True
+    )
+    revision_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    previous_answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    answer_text: Mapped[str] = mapped_column(Text, nullable=False)
+    confirmed_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+
+    answer: Mapped[Answer] = relationship("Answer", back_populates="final_revisions")
+
+
+class UserBaseline(Base):
+    """教学评估站受试者知情同意与基线信息表（注册后首次必填）。"""
+
+    __tablename__ = "user_baselines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    consent_confirmed: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    consent_items_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship("User", foreign_keys=[user_id])
 
 
 class AiSuggestion(Base):

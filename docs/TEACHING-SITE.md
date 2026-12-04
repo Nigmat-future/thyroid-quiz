@@ -30,9 +30,10 @@ uv run uvicorn app.main:app --port 8001
   只统计学员角色。四组都满后新学员不能开始作答。管理员可在后台手动改组。
 - **题序**：同一批题目人人相同，顺序按 用户×批次 种子打乱，写入 `attempts.question_order_json`；学员接口只给本人题序位置，
   不给全局题号和来源备注（来源路径会泄露良恶性）。导出里的 `display_position` 是该学员看到的位置。
-- **首答锁定**：每题选好后点底部主按钮（或 Enter）提交，`answers.first_locked_at` 写入后自动保存不能再改判读。
-  无 AI 的题走 `POST .../questions/{qid}/lock`；有 AI 的题“提交首答 · 查看 AI”即锁定，再在同一排五档选项中选终答并确认。
-  交卷前每题都必须已锁定（有 AI 的题还要已确认终答）。
+- **知情同意与基线信息表**：学员注册（或首次登录）后首个页面为 `/teach/baseline`（`user_baselines` 表 + `users.baseline_completed_at`），包含知情同意三项逐一确认、基本信息、课程学习、AI 使用经验与 10 题态度量表、学业与阅片经验、眼睛情况与 CFQ-11 疲劳量表。未完成基线表的学员进入首页或作答页会自动跳转至 `/teach/baseline`。管理员可从 `/api/teach/baseline/export.csv` 导出原始条目与自动计算的量表维度分。
+- **两阶段入口与顺序防跳题**：底层仍按 10 批 × 100 题推进、同批题目人人相同且按用户×批次独立随机打乱，但首页只向学员呈现两个阶段入口——阶段一「读片训练」（前 500 题）与阶段二「病理小测」（后 500 题，完成后解锁）；批内只能按顺序逐题作答，不可跳到未解锁的后续题号。
+- **首答锁定与终答可回改记录**：每题选好后点底部主按钮（或 Enter）锁定首答，`answers.first_locked_at` / `answers.pre_ai_answer_text` 写入后首答永不可改。无 AI 的题走 `POST .../questions/{qid}/lock`；有 AI 的题“锁定首答 · 查看 AI”即锁定首答，再在同一排五档选项中选终答并确认。交卷前允许返回已做过的含 AI 题目修改终答，改选后须再次点击确认才会写入数据库；每次确认按序号记入 `answer_final_revisions` 表，支持通过 `/api/teach/final-revisions.csv` 与 `teach_answers.csv` 分析犹豫程度。
+- **图片加载加固**：`/storage/{image_path}` 同时支持 `GET` 与 `HEAD`；前端主图预加载后续 5 题，支持 12s 超时检测、指数退避自动重连（最多 4 次）、`HEAD` 401 登录过期探测与重登后自动复原，以及断网恢复/切回前台自动重试。教学站已移除「图片不清晰」与「图片有误」标记按钮。
 - **AI 解释文字**：标签与五档概率来自校准模型，文字原为 LLM 原话，356 条与标签矛盾。138 条按每图 16 项描述改写
   （`output/teach_bank_v2/ai_text_audit/`，prompt_version 后缀 `+textfix20261128`）；其余 218 条由 antigravity
   智能体（gemini-4-hydrogen，8 个子智能体）看原图重写（`output/teach_bank_v2/hydrogen_reaudit/`，后缀再加 `+gemini_reaudit20261128`），

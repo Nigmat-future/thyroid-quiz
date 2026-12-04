@@ -93,6 +93,9 @@ export function createLightbox({
   let downPoint = null;
   let movedSignificantly = false;
   let lastTap = null;
+  let currentBaseUrl = "";
+  let lightboxRetryCount = 0;
+  let lightboxRetryTimer = null;
 
   function updateScaleLabel() {
     if (!scaleLabel) return;
@@ -189,6 +192,12 @@ export function createLightbox({
 
   function open(url, options = {}) {
     resetPointers();
+    if (lightboxRetryTimer) {
+      clearTimeout(lightboxRetryTimer);
+      lightboxRetryTimer = null;
+    }
+    currentBaseUrl = url || "";
+    lightboxRetryCount = 0;
     lastTap = null;
     setCaption(options.caption || "");
     if (options.canPrev !== undefined || options.canNext !== undefined) {
@@ -200,10 +209,14 @@ export function createLightbox({
     image.src = url;
     overlay.classList.remove("hidden");
     overlay.setAttribute("aria-hidden", "false");
-    if (image.complete) fit();
+    if (image.complete && image.naturalWidth > 0) fit();
   }
 
   function close() {
+    if (lightboxRetryTimer) {
+      clearTimeout(lightboxRetryTimer);
+      lightboxRetryTimer = null;
+    }
     resetPointers();
     overlay.classList.add("hidden");
     overlay.setAttribute("aria-hidden", "true");
@@ -302,7 +315,22 @@ export function createLightbox({
     }
   }
 
-  image.addEventListener("load", fit);
+  image.addEventListener("load", () => {
+    lightboxRetryCount = 0;
+    fit();
+  });
+  image.addEventListener("error", () => {
+    if (overlay.classList.contains("hidden") || !currentBaseUrl || lightboxRetryCount >= 2) return;
+    lightboxRetryCount += 1;
+    const glue = currentBaseUrl.includes("?") ? "&" : "?";
+    const delay = lightboxRetryCount * 800;
+    lightboxRetryTimer = setTimeout(() => {
+      lightboxRetryTimer = null;
+      if (!overlay.classList.contains("hidden") && currentBaseUrl) {
+        image.src = `${currentBaseUrl}${glue}_lbr=${lightboxRetryCount}&_t=${Date.now()}`;
+      }
+    }, delay);
+  });
   closeBtn?.addEventListener("click", close);
   prevBtn?.addEventListener("click", () => onPrev?.());
   nextBtn?.addEventListener("click", () => onNext?.());

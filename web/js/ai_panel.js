@@ -300,13 +300,24 @@ export function createAiPanel({
   function compareStrip(question, suggestion) {
     const answer = getAnswer(question.id);
     const first = suggestion.pre_ai_answer_text || answer.pre_ai_answer_text || answer.answer_text || "";
-    const picked = answer.ai_final_confirmed ? answer.answer_text : (pendingFinal.get(question.id) || "");
-    const finalLabel = answer.ai_final_confirmed ? "你的终答" : "待确认终答";
+    const pending = pendingFinal.get(question.id) || "";
+    const isRevising = Boolean(answer.ai_final_confirmed && pending && pending !== answer.answer_text);
+    const picked = isRevising
+      ? pending
+      : (answer.ai_final_confirmed ? answer.answer_text : pending);
+    let finalLabel = "待确认终答";
+    if (isRevising) {
+      finalLabel = "待确认修改";
+    } else if (answer.ai_final_confirmed) {
+      finalLabel = (answer.final_confirm_count || 1) > 1
+        ? `当前终答（第 ${answer.final_confirm_count} 次确认）`
+        : "当前终答";
+    }
     return `
       <dl class="ai-compare-strip">
-        <div><dt>你的首答</dt><dd>${escapeHtml(first || "-")}</dd></div>
+        <div><dt>你的首答（已锁定）</dt><dd>${escapeHtml(first || "-")}</dd></div>
         <div class="is-ai"><dt>AI 建议</dt><dd>${escapeHtml(suggestion.suggested_label)}</dd></div>
-        <div class="${picked ? "is-picked" : "is-empty"}"><dt>${finalLabel}</dt><dd>${picked ? escapeHtml(picked) : "未选择"}</dd></div>
+        <div class="${isRevising ? "is-revising" : (picked ? "is-picked" : "is-empty")}"><dt>${finalLabel}</dt><dd>${picked ? escapeHtml(picked) : "未选择"}</dd></div>
       </dl>`;
   }
 
@@ -439,6 +450,7 @@ export function createAiPanel({
   async function confirmFinal(question, suggestion) {
     const picked = pendingFinal.get(question.id);
     if (!picked || confirming) return;
+    const wasAlreadyConfirmed = Boolean(getAnswer(question.id).ai_final_confirmed);
     confirming = true;
     renderDecision(question, suggestion);
     try {
@@ -450,7 +462,7 @@ export function createAiPanel({
       setPendingChoice(question.id, "");
       otherOpen.delete(question.id);
       confirming = false;
-      onServerAnswer(snapshot);
+      onServerAnswer(snapshot, { isRevision: wasAlreadyConfirmed });
     } catch (e) {
       confirming = false;
       if (current?.id === question.id) renderDecision(question, suggestion, e.message || "确认失败");
@@ -614,7 +626,24 @@ export function createAiPanel({
   function pendingStep(question) {
     if (mode !== "ai_review" || !question.ai_available) return null;
     const answer = getAnswer(question.id);
-    if (answer.ai_final_confirmed) return null;
+    if (answer.ai_final_confirmed) {
+      const revised = pendingFinal.get(question.id);
+      if (revised && revised !== answer.answer_text) {
+        const suggestion = cache.get(question.id);
+        if (confirming) {
+          return { label: "正在确认修改…", hint: "正在记录新的终答确认", disabled: true };
+        }
+        if (suggestion) {
+          return {
+            label: `确认修改终答「${revised}」↵`,
+            hint: `当前已确认「${answer.answer_text}」→ 改选「${revised}」· 点击确认才入库`,
+            ai: true,
+            action: () => confirmFinal(question, suggestion),
+          };
+        }
+      }
+      return null;
+    }
     if (!answer.answer_text) {
       return {
         label: "请先选择 AI 前判读",
@@ -628,7 +657,7 @@ export function createAiPanel({
     if (!answer.ai_revealed) {
       return {
         label: "锁定首答 · 查看 AI ↵",
-        hint: `第 1 步 / 共 3 步 · 已选「${answer.answer_text}」，锁定后不可修改`,
+        hint: `第 1 步 / 共 3 步 · 已选「${answer.answer_text}」，锁定后首答不可修改`,
         ai: true,
         action: () => reveal(question, { saveFirst: true }),
       };
@@ -653,7 +682,7 @@ export function createAiPanel({
     if (picked && inlineDecision && !confirming) {
       return {
         label: `确认终答「${picked}」· 下一题 ↵`,
-        hint: "第 3 步 / 共 3 步 · 确认后本题定稿，不可再修改",
+        hint: "第 3 步 / 共 3 步 · 点击确认入库；交卷前仍可返回修改并再次确认",
         action: () => confirmFinal(question, suggestion),
       };
     }
@@ -670,7 +699,7 @@ export function createAiPanel({
     }
     return {
       label: confirmLabel(picked, suggestion.pre_ai_answer_text || answer.answer_text),
-      hint: "第 3 步 / 共 3 步 · 确认定稿后本题不可再修改",
+      hint: "第 3 步 / 共 3 步 · 点击确认入库；交卷前仍可返回修改并再次确认",
       action: () => confirmFinal(question, suggestion),
     };
   }
@@ -678,9 +707,15 @@ export function createAiPanel({
   function selectFinalByOption(label) {
     if (!current || mode !== "ai_review") return false;
     const answer = getAnswer(current.id);
-    if (!answer.ai_revealed || answer.ai_final_confirmed) return false;
+    if (!answer.ai_revealed) return false;
+    if (answer.ai_final_confirmed && !inlineDecision) return false;
     const suggestion = cache.get(current.id);
     if (!suggestion) return false;
+    if (answer.ai_final_confirmed && label === answer.answer_text) {
+      setPendingChoice(current.id, "");
+      renderSuggestion(current, suggestion);
+      return true;
+    }
     const first = suggestion.pre_ai_answer_text || answer.answer_text;
     const ai = suggestion.suggested_label;
     if (label !== first && label !== ai) {
@@ -689,8 +724,14 @@ export function createAiPanel({
       otherOpen.delete(current.id);
     }
     setPendingChoice(current.id, label);
-    renderDecision(current, suggestion);
+    renderSuggestion(current, suggestion);
     if (!inlineDecision) bringIntoView(root.querySelector(".ai-confirm"));
+    return true;
+  }
+
+  function clearPendingFinal(questionId) {
+    if (!pendingFinal.has(questionId)) return false;
+    setPendingChoice(questionId, "");
     return true;
   }
 
@@ -699,6 +740,12 @@ export function createAiPanel({
     if (Date.now() - lastRevealAt < 380) return true; // 刚解锁 AI 时防连按误确认
     const answer = getAnswer(current.id);
     if (answer.ai_final_confirmed) {
+      const suggestion = cache.get(current.id);
+      const revised = pendingFinal.get(current.id);
+      if (suggestion && revised && revised !== answer.answer_text && !confirming) {
+        confirmFinal(current, suggestion);
+        return true;
+      }
       const next = getNextStep?.();
       if (next?.action) {
         next.action();
@@ -772,6 +819,7 @@ export function createAiPanel({
     keepsReaderOnQuestion: mode !== "independent",
     show,
     pendingFinalOf,
+    clearPendingFinal,
     revealedSuggestionOf,
     refresh,
     pendingStep,

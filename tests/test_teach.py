@@ -132,7 +132,7 @@ def test_ai_review_requires_first_answer_and_snapshots_it(
     assert client.post(url).json()["pre_ai_answer_text"] == "良性"
 
 
-def test_ai_review_second_answer_is_explicit_and_one_shot(
+def test_ai_review_second_answer_supports_revisions_until_submit(
     client: TestClient, teaching: None
 ) -> None:
     _, questions = _setup(client)
@@ -147,12 +147,32 @@ def test_ai_review_second_answer_is_explicit_and_one_shot(
     client.post(f"{base}/{qid}/ai")
     assert client.post(f"{base}/{qid}/final", json={"answer_text": "未知"}).status_code == 400
 
-    r = client.post(f"{base}/{qid}/final", json={"answer_text": "恶性"})  # 修改
+    # 第 1 次确认终答：改为恶性
+    r = client.post(f"{base}/{qid}/final", json={"answer_text": "恶性"})
     assert r.status_code == 200, r.text
     assert r.json()["answer_text"] == "恶性"
     assert r.json()["pre_ai_answer_text"] == "良性"
     assert r.json()["ai_final_confirmed"] is True
-    assert client.post(f"{base}/{qid}/final", json={"answer_text": "良性"}).status_code == 409
+    assert r.json()["final_confirm_count"] == 1
+
+    # 重复确认同一答案保持幂等，不产生冗余记录
+    r_dup = client.post(f"{base}/{qid}/final", json={"answer_text": "恶性"})
+    assert r_dup.status_code == 200
+    assert r_dup.json()["final_confirm_count"] == 1
+
+    # 交卷前返回修改第二次作答并重新确认：记录第 2 次锁定，首答永不变
+    r2 = client.post(f"{base}/{qid}/final", json={"answer_text": "良性"})
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["answer_text"] == "良性"
+    assert r2.json()["pre_ai_answer_text"] == "良性"
+    assert r2.json()["final_confirm_count"] == 2
+
+    # 再改回恶性并锁定：记录第 3 次锁定
+    r3 = client.post(f"{base}/{qid}/final", json={"answer_text": "恶性"})
+    assert r3.status_code == 200, r3.text
+    assert r3.json()["answer_text"] == "恶性"
+    assert r3.json()["pre_ai_answer_text"] == "良性"
+    assert r3.json()["final_confirm_count"] == 3
 
     # 其余题没确认最终判读时，服务端拒绝提交
     r = client.post(f"/api/attempts/{attempt['id']}/submit")
@@ -162,6 +182,36 @@ def test_ai_review_second_answer_is_explicit_and_one_shot(
         r = client.post(f"{base}/{q['id']}/final", json={"answer_text": "良性"})  # 维持
         assert r.status_code == 200
     assert client.post(f"/api/attempts/{attempt['id']}/submit").status_code == 200
+
+    # 交卷后不可再修改终答
+    assert client.post(f"{base}/{qid}/final", json={"answer_text": "良性"}).status_code == 409
+
+    # 管理员导出包含完整多次锁定轨迹与犹豫度统计
+    admin = TestClient(client.app)
+    _make_user(admin, "rev_boss", ROLE_ADMIN)
+    _login(admin, "rev_boss")
+
+    import csv
+    import io
+    import json
+
+    export_text = admin.get("/api/teach/export.csv").text.lstrip("\ufeff")
+    export_rows = list(csv.DictReader(io.StringIO(export_text)))
+    q0_row = next(row for row in export_rows if int(row["question_id"]) == qid)
+    assert q0_row["final_confirm_count"] == "3"
+    assert q0_row["final_revision_count"] == "2"
+    assert q0_row["first_final_answer"] == "恶性"
+    history = json.loads(q0_row["final_history_json"])
+    assert [h["seq"] for h in history] == [1, 2, 3]
+    assert [h["answer"] for h in history] == ["恶性", "良性", "恶性"]
+
+    rev_text = admin.get("/api/teach/final-revisions.csv").text.lstrip("\ufeff")
+    rev_rows = [
+        row for row in csv.DictReader(io.StringIO(rev_text)) if int(row["question_id"]) == qid
+    ]
+    assert [r["revision_no"] for r in rev_rows] == ["1", "2", "3"]
+    assert [r["previous_answer"] for r in rev_rows] == ["良性", "恶性", "良性"]
+    assert [r["answer_text"] for r in rev_rows] == ["恶性", "良性", "恶性"]
 
 
 def test_final_answer_endpoint_is_ai_review_only(client: TestClient, teaching: None) -> None:
@@ -273,9 +323,11 @@ def test_export_has_pre_and_post_ai_columns(client: TestClient, teaching: None) 
     admin = TestClient(client.app)
     _make_user(admin, "boss", ROLE_ADMIN)
     _login(admin, "boss")
-    lines = admin.get("/api/teach/export.csv").text.lstrip("﻿").splitlines()
-    header = lines[0].split(",")
-    rows = [dict(zip(header, line.split(","), strict=True)) for line in lines[1:]]
+    import csv
+    import io
+
+    csv_text = admin.get("/api/teach/export.csv").text.lstrip("\ufeff")
+    rows = list(csv.DictReader(io.StringIO(csv_text)))
     row = rows[0]
     assert row["mode"] == "ai_review"
     assert row["phase"] == "training"
@@ -673,3 +725,133 @@ def test_new_ux_navigation_lightbox_and_admin_matrix_assets() -> None:
     assert "attempt-thumb-btn" in detail_js
     assert "ai_disagree_reason" in detail_js
     assert "decision-matrix-grid" in charts_js
+
+    # 2026-12-04: 删图反馈按钮、顺序锁定、终答回改、图片自动重试、两阶段入口与基线表
+    assert "feedback-unclear" not in quiz_html
+    assert "feedback-incorrect" not in quiz_html
+    assert "图片不清晰" not in quiz_html
+    assert "图片有误" not in quiz_html
+    assert "image-mark-unclear-btn" not in quiz_html
+    assert "maxReachableIndex" in quiz_js
+    assert "canReviseFinal" in quiz_js
+    assert "IMAGE_RETRY_DELAYS_MS" in quiz_js
+    assert "probeImageAuthStatus" in quiz_js
+
+    home_js = (web / "js" / "teach_home.js").read_text(encoding="utf-8")
+    baseline_html = (web / "teach_baseline.html").read_text(encoding="utf-8")
+    baseline_js = (web / "js" / "teach_baseline.js").read_text(encoding="utf-8")
+    assert "读片训练" in home_js
+    assert "病理小测" in home_js
+    assert "/teach/baseline" in home_js
+    assert "受试者知情同意与基线信息表" in baseline_html
+    assert "AI_ATTITUDE_DIMENSIONS" in baseline_js
+    assert "CFQ_ITEMS" in baseline_js
+
+
+def _sample_baseline_payload(**overrides: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "consent": {
+            "voluntary": True,
+            "randomization": True,
+            "independent": True,
+        },
+        "name": "张同学",
+        "school": "XX医科大学",
+        "gender": "女",
+        "age": 21,
+        "hukou": "城镇",
+        "grade": "大三",
+        "major": "临床医学",
+        "major_other": None,
+        "class_name": "2023级临床医学2班",
+        "pathology_status": "已修完",
+        "pathology_score": "85 分及以上",
+        "imaging_status": "在修",
+        "thyroid_learning": "学过部分章节",
+        "stats_ebm_status": "已修完",
+        "ai_usage_freq": "每周 3 次及以上",
+        "used_medical_imaging_ai": "无",
+        "ai_main_purpose": "学习查资料",
+        # 1..6 = 4, 7..8 = 2 (反向后为 4), 9..10 = 5
+        "ai_attitude": [4, 4, 4, 4, 4, 4, 2, 2, 5, 5],
+        "academic_rank": "11%–30%",
+        "scholarship_or_baoyan": "有",
+        "thyroid_slides_viewed": "1–9 张",
+        "ptc_features_familiarity": "能辨认出部分",
+        "microscope_experience": "实验课看过",
+        "research_experience": "参加过 1 项",
+        "eye_condition": "近视或散光",
+        # 前 7 项全为 1 (躯体=7)，后 4 项全为 2 (心理=8)，总分=15，二元分=4
+        "cfq_fatigue": [1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2],
+    }
+    base.update(overrides)
+    return base
+
+
+def test_baseline_submission_validation_and_csv_scoring(
+    client: TestClient, teaching: None
+) -> None:
+    import csv
+    import io
+
+    doc = _doctor(client, "base_stu", "g2_ai100")
+    assert doc.get("/teach/baseline").status_code == 200
+    assert doc.get("/api/me").json()["baseline_completed"] is False
+    assert doc.get("/api/teach/baseline").json()["completed"] is False
+
+    # 未勾选全部同意条款被拒绝
+    bad_consent = _sample_baseline_payload(
+        consent={"voluntary": True, "randomization": True, "independent": False}
+    )
+    assert doc.post("/api/teach/baseline", json=bad_consent).status_code == 422
+
+    # 选“其他”专业不填说明被拒绝
+    assert doc.post(
+        "/api/teach/baseline", json=_sample_baseline_payload(major="其他", major_other="")
+    ).status_code == 422
+
+    # 病理学已修完但漏填成绩档被拒绝
+    assert doc.post(
+        "/api/teach/baseline",
+        json=_sample_baseline_payload(pathology_status="已修完", pathology_score=None),
+    ).status_code == 422
+
+    # 正常提交成功并标记 baseline_completed
+    ok = doc.post("/api/teach/baseline", json=_sample_baseline_payload())
+    assert ok.status_code == 201, ok.text
+    assert ok.json()["completed"] is True
+    assert doc.get("/api/me").json()["baseline_completed"] is True
+
+    # 管理员导出基线 CSV 并验证量表自动计分（含第 7、8 题反向计分与 CFQ-11 四项得分）
+    admin = TestClient(client.app)
+    _make_user(admin, "base_admin", ROLE_ADMIN)
+    _login(admin, "base_admin")
+    assert doc.get("/api/teach/baseline/export.csv").status_code == 403
+
+    csv_text = admin.get("/api/teach/baseline/export.csv").text.lstrip("\ufeff")
+    rows = list(csv.DictReader(io.StringIO(csv_text)))
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["username"] == "base_stu"
+    assert row["trial_arm"] == "g2_ai100"
+    assert row["ai_att_dim1_usage_mean"] == "4.000"
+    assert row["ai_att_dim2_trust_mean"] == "4.000"
+    assert row["ai_att_dim3_critical_rev_mean"] == "4.000"
+    assert row["ai_att_dim4_ethics_mean"] == "5.000"
+    assert row["ai_att_total_mean"] == "4.200"
+    assert row["cfq_physical_score"] == "7"
+    assert row["cfq_mental_score"] == "8"
+    assert row["cfq_total_score"] == "15"
+    assert row["cfq_binary_score"] == "4"
+
+
+def test_storage_supports_head_for_image_recovery(client: TestClient, teaching: None) -> None:
+    _, questions = _setup(client)
+    attempt = _start(client)
+    image_url = attempt["questions"][0]["image_url"]
+    head_resp = client.head(image_url)
+    assert head_resp.status_code == 200
+    assert int(head_resp.headers["content-length"]) > 0
+    assert head_resp.headers.get("x-content-type-options") == "nosniff"
+    anon = TestClient(client.app)
+    assert anon.head(image_url).status_code == 401

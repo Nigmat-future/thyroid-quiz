@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>病例作答 · ThyroMentor</title>
   <link rel="stylesheet" href="/static/styles.css?v=20260901a">
-  <link rel="stylesheet" href="/static/teach.css?v=20261128e">
+  <link rel="stylesheet" href="/static/teach.css?v=20261204a">
 </head>
 <body class="teach teach-quiz">
   <div class="page-backdrop"></div>
@@ -137,24 +137,19 @@
         <div class="image-grid single">
           <div class="image-stage">
             <button type="button" class="image-tile" id="image-tile" aria-label="放大查看图像">
-              <img id="question-image" alt="FNA 细胞学图像" loading="eager">
+              <img id="question-image" alt="FNA 细胞学图像" loading="eager" fetchpriority="high" decoding="async">
             </button>
             <p class="image-loading hidden" id="image-loading" aria-live="polite">正在加载涂片图像…</p>
             <div class="image-error hidden" id="image-error" role="alert">
-              <p>图像加载失败，请检查网络后重试。若确认图像本身有问题，可标记为不清晰后继续作答。</p>
+              <p id="image-error-text">图像加载失败，请检查网络后点击下方按钮重新加载。</p>
               <div class="actions">
-                <button type="button" class="btn btn-primary" id="image-retry-btn">重新加载</button>
-                <button type="button" class="btn" id="image-mark-unclear-btn">标记为不清晰</button>
+                <button type="button" class="btn btn-primary" id="image-retry-btn">重新加载图像</button>
               </div>
             </div>
           </div>
         </div>
-        <div class="image-feedback-bar" role="group" aria-label="图像反馈">
+        <div class="image-feedback-bar">
           <span class="image-zoom-tip">点击图像可高清缩放观察核特征</span>
-          <span class="image-feedback-sep" aria-hidden="true">·</span>
-          <span>图像有问题？</span>
-          <button type="button" class="btn image-feedback-btn" id="feedback-unclear" data-value="unclear" aria-pressed="false">图片不清晰</button>
-          <button type="button" class="btn image-feedback-btn" id="feedback-incorrect" data-value="incorrect" aria-pressed="false">图片有误</button>
         </div>
 
         <div class="ai-inline" id="ai-inline" hidden></div>
@@ -236,11 +231,11 @@
       <p class="brand-copy" id="intro-batch-copy">本批图像可分次完成，进度会自动保存。</p>
       <p class="brand-copy" id="intro-options-copy">请选择与图像特征最接近的一档，不要空着不答。</p>
       <ul class="intro-list">
-        <li><strong>逐题锁定：</strong>每题选好等级后点底部蓝色主按钮（或按 <kbd>Enter</kbd>）锁定，<strong>锁定后不可修改</strong>，随后自动进入下一题。本批全部完成后，再点右下角「交卷」结束本批。</li>
-        <li><strong>含 AI 的题：</strong>① 先独立选择并锁定首答 → ② 查看 ThyroMentor 五档概率与细胞学依据 → ③ 在同一排五档选项中选择终答（可维持首答）并确认。</li>
+        <li><strong>顺序作答，不可跳题：</strong>必须完成当前题目的确认后才能进入下一题；所有题目完成后再点右下角「交卷」结束当前部分。</li>
+        <li><strong>含 AI 的题（首答锁定，终答可回改）：</strong>① 先独立选择并锁定首答（<strong>锁定后首答不可修改</strong>）→ ② 查看 AI 建议与依据 → ③ 选择终答并点击确认。交卷前可返回已做过的含 AI 题目修改终答，<strong>改选后须再次点击确认</strong>才会记录入库。</li>
         <li><strong>高清阅片：</strong>点击涂片进入灯箱；电脑支持滚轮缩放，手机支持<strong>双击快速放大</strong>与双指自由缩放平移。</li>
-        <li><strong>快捷操作：</strong>底部主按钮始终指引当前“下一步”；电脑端可用 <kbd>1</kbd>–<kbd>5</kbd> 选等级、<kbd>Enter</kbd> 提交/确认、<kbd>←</kbd><kbd>→</kbd> 翻看题目。</li>
-        <li><strong>防丢保障：</strong>每次点选均实时写入本机与云端双备份，随时离开或切换设备均可无缝续答。</li>
+        <li><strong>快捷操作：</strong>底部主按钮始终指引当前“下一步”；电脑端可用 <kbd>1</kbd>–<kbd>5</kbd> 选等级、<kbd>Enter</kbd> 确认、<kbd>←</kbd><kbd>→</kbd> 翻看已做题目。</li>
+        <li><strong>防丢保障：</strong>每次作答均实时写入本机与云端双备份，网络波动时会自动重连加载图像。</li>
       </ul>
       <div class="modal-actions">
         <button type="button" class="btn btn-primary" id="intro-continue-btn">开始判读</button>
@@ -277,6 +272,6 @@
   <script type="module" src="/static/js/teach_nav.js?v=20261127a"></script>
   <script type="module" src="/static/js/teach_sheet.js?v=20261127a"></script>
   <script type="module" src="/static/js/teach_layout.js?v=20261128b"></script>
-  <script type="module" src="/static/js/quiz.js?v=20261128h"></script>
+  <script type="module" src="/static/js/quiz.js?v=20261204a"></script>
 </body>
 </html>
