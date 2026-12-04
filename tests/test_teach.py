@@ -855,3 +855,179 @@ def test_storage_supports_head_for_image_recovery(client: TestClient, teaching: 
     assert head_resp.headers.get("x-content-type-options") == "nosniff"
     anon = TestClient(client.app)
     assert anon.head(image_url).status_code == 401
+
+
+def test_teaching_minimal_registration_and_baseline_profile_sync(
+    client: TestClient, teaching: None
+) -> None:
+    reg_html = client.get("/register").text
+    assert "teach-register-form" in reg_html
+    assert "work_hospital" not in reg_html
+
+    resp = client.post(
+        "/api/auth/register",
+        json={"username": "stu_fast", "password": "secret123"},
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert body["profile_complete"] is True
+    assert body["baseline_completed"] is False
+    assert body["post_training_completed"] is False
+
+    # 提交基线表后，真实姓名与院校自动同步到用户表
+    ok = client.post(
+        "/api/teach/baseline",
+        json=_sample_baseline_payload(name="李同学", school="中山大学医学院"),
+    )
+    assert ok.status_code == 201, ok.text
+    me = client.get("/api/me").json()
+    assert me["display_name"] == "李同学"
+    assert me["work_hospital"] == "中山大学医学院"
+    assert me["baseline_completed"] is True
+
+
+def test_research_site_still_requires_full_registration_fields(client: TestClient) -> None:
+    assert "work_hospital" in client.get("/register").text
+    resp = client.post(
+        "/api/auth/register",
+        json={"username": "doc_missing", "password": "secret123"},
+    )
+    assert resp.status_code == 422
+
+
+def test_telemetry_zoom_split_times_and_qc_summary_export(
+    client: TestClient, teaching: None
+) -> None:
+    import csv
+    import io
+
+    _, questions = _setup(client)
+    attempt = _start(client)
+    aid = attempt["id"]
+    base = f"/api/teach/attempts/{aid}/questions"
+
+    # 按展示顺序作答 3 题：前两题同选“恶性”（连串=2），第 1 题秒答未放大，第 2 题 AI 后放大
+    ordered_qids = [q["id"] for q in attempt["questions"]]
+    payloads = [
+        (ordered_qids[0], "恶性", 1, 1, 0, 0, 0, 0),
+        (ordered_qids[1], "恶性", 12, 5, 7, 2, 1, 1),
+        (ordered_qids[2], "良性", 8, 4, 4, 1, 1, 0),
+    ]
+    for qid, final_ans, total_t, pre_t, post_t, z_tot, z_pre, z_post in payloads:
+        r = client.put(
+            f"/api/attempts/{aid}/answers/{qid}",
+            json={
+                "answer_text": "良性",
+                "time_spent_seconds": pre_t,
+                "pre_ai_time_seconds": pre_t,
+                "zoom_count": z_pre,
+                "pre_ai_zoom_count": z_pre,
+            },
+        )
+        assert r.status_code == 200, r.text
+        client.post(f"{base}/{qid}/ai")
+        r2 = client.put(
+            f"/api/attempts/{aid}/answers/{qid}",
+            json={
+                "answer_text": "良性",
+                "time_spent_seconds": total_t,
+                "pre_ai_time_seconds": pre_t,
+                "post_ai_time_seconds": post_t,
+                "zoom_count": z_tot,
+                "pre_ai_zoom_count": z_pre,
+                "post_ai_zoom_count": z_post,
+            },
+        )
+        assert r2.status_code == 200
+        assert r2.json()["post_ai_zoom_count"] == z_post
+        client.post(f"{base}/{qid}/final", json={"answer_text": final_ans})
+
+    admin = TestClient(client.app)
+    _make_user(admin, "qc_boss", ROLE_ADMIN)
+    _login(admin, "qc_boss")
+
+    ans_rows = list(
+        csv.DictReader(io.StringIO(admin.get("/api/teach/export.csv").text.lstrip("\ufeff")))
+    )
+    by_qid = {int(r["question_id"]): r for r in ans_rows}
+    assert by_qid[ordered_qids[0]]["is_fast_response"] == "1"
+    assert by_qid[ordered_qids[0]]["zoomed"] == "0"
+    assert by_qid[ordered_qids[1]]["pre_ai_time_seconds"] == "5"
+    assert by_qid[ordered_qids[1]]["post_ai_time_seconds"] == "7"
+    assert by_qid[ordered_qids[1]]["pre_ai_zoom_count"] == "1"
+    assert by_qid[ordered_qids[1]]["post_ai_zoom_count"] == "1"
+
+    qc_rows = list(
+        csv.DictReader(io.StringIO(admin.get("/api/teach/qc-summary.csv").text.lstrip("\ufeff")))
+    )
+    qc = next(r for r in qc_rows if r["username"] == "doc1")
+    assert qc["total_answered"] == "3"
+    assert qc["fast_response_count"] == "1"
+    assert qc["zoomed_questions"] == "2"
+    assert qc["post_ai_zoomed_questions"] == "1"
+    assert qc["total_zoom_opens"] == "3"
+    assert qc["max_same_option_streak"] == "2"
+    assert qc["max_same_option_label"] == "恶性"
+
+
+def test_post_training_survey_pre_post_delta_and_admin_columns(
+    client: TestClient, teaching: None
+) -> None:
+    import csv
+    import io
+    from pathlib import Path
+
+    doc = _doctor(client, "post_stu", "g3_ai300")
+    assert doc.get("/teach/post-training").status_code == 200
+    assert doc.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
+
+    # 后测把 AI 态度全部提高/变化：dim1=5, dim2=3, dim3 原始=1(反向=5), dim4=4 -> total=4.2
+    post_payload = {
+        "ai_attitude": [5, 5, 5, 3, 3, 3, 1, 1, 4, 4],
+        "fatigue_nrs": 7,
+        "eye_fatigue": 4,
+        "focus_level": 3,
+        "fatigue_change": "略有加重",
+        "perceived_gain": 4,
+        "test_confidence": 4,
+        "most_helpful": "AI 给出的特征提示与解析",
+        "perceived_difficulty": "适中",
+        "feedback_text": "核沟特征更清楚了",
+    }
+    res = doc.post("/api/teach/post-training", json=post_payload)
+    assert res.status_code == 201, res.text
+    assert res.json()["completed"] is True
+    assert doc.get("/api/me").json()["post_training_completed"] is True
+
+    admin = TestClient(client.app)
+    _make_user(admin, "post_admin", ROLE_ADMIN)
+    _login(admin, "post_admin")
+    users = admin.get("/api/admin/users").json()
+    stu_row = next(u for u in users if u["username"] == "post_stu")
+    assert stu_row["baseline_completed"] is True
+    assert stu_row["post_training_completed"] is True
+
+    post_rows = list(
+        csv.DictReader(
+            io.StringIO(admin.get("/api/teach/post-training/export.csv").text.lstrip("\ufeff"))
+        )
+    )
+    assert len(post_rows) == 1
+    row = post_rows[0]
+    assert row["username"] == "post_stu"
+    assert row["delta_ai_att_dim1_usage"] == "1.000"
+    assert row["delta_ai_att_dim2_trust"] == "-1.000"
+    assert row["delta_ai_att_dim3_critical_rev"] == "1.000"
+    assert row["delta_ai_att_dim4_ethics"] == "-1.000"
+    assert row["delta_ai_att_total"] == "0.000"
+    assert row["fatigue_nrs"] == "7"
+    assert row["most_helpful"] == "AI 给出的特征提示与解析"
+
+    # 校验后台页面已修复四组筛选且展示基线表状态列
+    web = Path(__file__).parents[1] / "web"
+    admin_html = (web / "admin.html").read_text(encoding="utf-8")
+    admin_js = (web / "js" / "admin.js").read_text(encoding="utf-8")
+    assert 'value="g1_ai0"' in admin_html
+    assert 'value="full_100"' not in admin_html
+    assert "renderUserSurveyCell" in admin_js
+    assert "基线表 / 后测" in admin_js

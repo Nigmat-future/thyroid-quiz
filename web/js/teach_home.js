@@ -112,10 +112,19 @@ function summarizeStage(task, batches, phaseKey) {
   };
 }
 
+function needsPostTrainingSurvey(task, trainingStage) {
+  return Boolean(
+    currentMe?.role === "doctor"
+    && trainingStage?.allDone
+    && !task?.post_training_completed,
+  );
+}
+
 function summarizeAll(tasks) {
   let totalQuestions = 0;
   let completedQuestions = 0;
   let primaryStage = null;
+  let pendingPostSurvey = false;
 
   for (const task of tasks) {
     const batches = task.batches || [];
@@ -123,6 +132,9 @@ function summarizeAll(tasks) {
     const test = summarizeStage(task, batches, "test");
     totalQuestions += training.totalQuestions + test.totalQuestions;
     completedQuestions += training.completedQuestions + test.completedQuestions;
+    if (needsPostTrainingSurvey(task, training)) {
+      pendingPostSurvey = true;
+    }
     if (!primaryStage) {
       if (training.activeBatch) primaryStage = training;
       else if (test.activeBatch) primaryStage = test;
@@ -130,7 +142,7 @@ function summarizeAll(tasks) {
   }
 
   const pct = totalQuestions > 0 ? Math.min(100, Math.round((completedQuestions / totalQuestions) * 100)) : 0;
-  return { totalQuestions, completedQuestions, pct, primaryStage };
+  return { totalQuestions, completedQuestions, pct, primaryStage, pendingPostSurvey };
 }
 
 function renderResumeBanner(tasks) {
@@ -150,6 +162,8 @@ function renderResumeBanner(tasks) {
   let ctaHtml;
   if (full) {
     ctaHtml = `<span class="chip chip-muted">名额已满</span>`;
+  } else if (summary.pendingPostSurvey) {
+    ctaHtml = `<a class="btn btn-primary resume-cta" href="/teach/post-training">填写 1 分钟阶段问卷，解锁「病理小测」→</a>`;
   } else if (stage && stage.activeBatch && meta) {
     const label = stage.inProgress
       ? `${meta.continueLabel}（${stage.completedQuestions} / ${stage.totalQuestions}）`
@@ -165,9 +179,11 @@ function renderResumeBanner(tasks) {
 
   const subtitle = full
     ? "本研究分组名额已满，暂不能开始作答，请联系研究者。"
-    : stage && meta
-      ? `当前阶段：${meta.stepTag} · ${meta.title}（系统按顺序自动推进，实时保存防丢）`
-      : "恭喜，你已完成「读片训练」与「病理小测」全部题目。";
+    : summary.pendingPostSurvey
+      ? "恭喜完成「读片训练」全部 500 例！完成一份简短阶段问卷后即可解锁「病理小测」。"
+      : stage && meta
+        ? `当前阶段：${meta.stepTag} · ${meta.title}（系统按顺序自动推进，实时保存防丢）`
+        : "恭喜，你已完成「读片训练」与「病理小测」全部题目。";
 
   banner.innerHTML = `
     <div class="resume-banner-main">
@@ -192,7 +208,7 @@ function renderResumeBanner(tasks) {
   banner.querySelector("button[data-mode]")?.addEventListener("click", (e) => start(e.currentTarget));
 }
 
-function stageCardHtml(stage, enrollmentFull) {
+function stageCardHtml(stage, enrollmentFull, { gatedByPostSurvey = false } = {}) {
   if (!stage.totalBatches) return "";
   const meta = STAGE_META[stage.phaseKey];
   let badgeClass = "chip-muted";
@@ -200,6 +216,9 @@ function stageCardHtml(stage, enrollmentFull) {
   if (stage.allDone) {
     badgeClass = "chip-success";
     badgeText = "已完成";
+  } else if (gatedByPostSurvey) {
+    badgeClass = "chip-ai";
+    badgeText = "待填阶段问卷";
   } else if (stage.locked) {
     badgeClass = "chip-muted";
     badgeText = "待解锁";
@@ -211,6 +230,8 @@ function stageCardHtml(stage, enrollmentFull) {
   let unitNote = "";
   if (stage.allDone) {
     unitNote = `全部 ${stage.totalQuestions} 例已提交归档`;
+  } else if (gatedByPostSurvey) {
+    unitNote = "已完成「读片训练」！填完 1 分钟阶段问卷即可立即解锁";
   } else if (stage.locked) {
     unitNote = "需先完成「读片训练」全部题目后自动解锁";
   } else if (stage.activeBatch) {
@@ -225,6 +246,8 @@ function stageCardHtml(stage, enrollmentFull) {
     actionHtml = `<button type="button" class="btn stage-cta" disabled>研究名额已满</button>`;
   } else if (stage.allDone) {
     actionHtml = `<span class="stage-done-note">已完成全部 ${stage.totalQuestions} 例</span>`;
+  } else if (gatedByPostSurvey) {
+    actionHtml = `<a href="/teach/post-training" class="btn btn-primary stage-cta">填写阶段问卷，解锁「病理小测」→</a>`;
   } else if (stage.locked) {
     actionHtml = `<button type="button" class="btn stage-cta" disabled>完成「读片训练」后解锁</button>`;
   } else if (stage.activeBatch) {
@@ -242,11 +265,13 @@ function stageCardHtml(stage, enrollmentFull) {
 
   const cardStateClass = stage.allDone
     ? "is-stage-done"
-    : stage.locked
-      ? "is-stage-locked"
-      : stage.inProgress
-        ? "is-stage-active"
-        : "";
+    : gatedByPostSurvey
+      ? "is-stage-active"
+      : stage.locked
+        ? "is-stage-locked"
+        : stage.inProgress
+          ? "is-stage-active"
+          : "";
 
   return `
     <article class="stage-card ${cardStateClass}" data-stage="${escapeHtml(stage.phaseKey)}">
@@ -326,6 +351,7 @@ function taskCard(task) {
   const batches = task.batches || [];
   const training = summarizeStage(task, batches, "training");
   const test = summarizeStage(task, batches, "test");
+  const gatedByPostSurvey = needsPostTrainingSurvey(task, training);
 
   return `
     <section class="task-stage-section">
@@ -335,7 +361,7 @@ function taskCard(task) {
       </div>
       <div class="stage-grid">
         ${stageCardHtml(training, task.enrollment_full)}
-        ${stageCardHtml(test, task.enrollment_full)}
+        ${stageCardHtml(test, task.enrollment_full, { gatedByPostSurvey })}
       </div>
       ${submittedRecordsHtml(training, test)}
       ${adminBatchPreviewHtml(task)}

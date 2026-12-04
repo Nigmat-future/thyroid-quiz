@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,12 +13,13 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user
 from app.config import settings
 from app.db import get_db
-from app.models import CAREER_OTHER, ROLE_DOCTOR, User
+from app.models import CAREER_GRADUATE, CAREER_OTHER, ROLE_DOCTOR, User
 from app.schemas import (
     HospitalList,
     PasswordResetRequest,
     UserCreate,
     UserLogin,
+    UserProfileFields,
     UserProfileUpdate,
     UserPublic,
 )
@@ -48,6 +50,37 @@ def register(payload: UserCreate, request: Request, db: Session = Depends(get_db
             status.HTTP_400_BAD_REQUEST, "用户名仅允许 3-32 位字母数字下划线"
         )
 
+    if settings.is_teaching_site:
+        display_name = payload.display_name or payload.username
+        work_hospital = payload.work_hospital or "待基线表填写"
+        career_stage = payload.career_stage or CAREER_GRADUATE
+        career_stage_other = payload.career_stage_other if career_stage == CAREER_OTHER else None
+        license_years = payload.license_years if payload.license_years is not None else 0
+        physician_title = payload.physician_title or "医学生"
+    else:
+        try:
+            validated = UserProfileFields.model_validate(
+                {
+                    "display_name": payload.display_name,
+                    "work_hospital": payload.work_hospital,
+                    "physician_title": payload.physician_title,
+                    "career_stage": payload.career_stage,
+                    "career_stage_other": payload.career_stage_other,
+                    "license_years": payload.license_years,
+                }
+            )
+        except ValidationError as exc:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                exc.errors(include_url=False, include_input=False),
+            ) from exc
+        display_name = validated.display_name
+        work_hospital = validated.work_hospital
+        career_stage = validated.career_stage
+        career_stage_other = validated.career_stage_other
+        license_years = validated.license_years
+        physician_title = validated.physician_title
+
     exists = db.scalar(select(User).where(User.username == payload.username))
     if exists is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "用户名已被占用")
@@ -55,12 +88,12 @@ def register(payload: UserCreate, request: Request, db: Session = Depends(get_db
     user = User(
         username=payload.username,
         password_hash=hash_password(payload.password),
-        display_name=payload.display_name,
-        work_hospital=payload.work_hospital,
-        career_stage=payload.career_stage,
-        career_stage_other=payload.career_stage_other,
-        license_years=payload.license_years,
-        physician_title=payload.physician_title,
+        display_name=display_name,
+        work_hospital=work_hospital,
+        career_stage=career_stage,
+        career_stage_other=career_stage_other,
+        license_years=license_years,
+        physician_title=physician_title,
         role=ROLE_DOCTOR,
         is_active=1,
     )

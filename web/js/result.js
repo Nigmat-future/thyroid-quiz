@@ -71,6 +71,15 @@ async function setupTeachNextBatch(result) {
     const curBatch = batches.find((b) => Number(b.batch_index) === Number(result.batch_index || 0));
     const curPhase = curBatch?.phase || "training";
     const nextPhase = next.phase || "training";
+    const needPostSurvey = curPhase === "training" && nextPhase === "test" && !task.post_training_completed;
+    if (needPostSurvey) {
+      button.textContent = "「读片训练」已完成 · 填写 1 分钟阶段问卷解锁「病理小测」";
+      button.classList.remove("hidden");
+      button.addEventListener("click", () => {
+        window.location.href = "/teach/post-training";
+      });
+      return;
+    }
     if (curPhase === "training" && nextPhase === "test") {
       button.textContent = "「读片训练」已全部完成 · 开始「病理小测」";
     } else if (nextPhase === "test") {

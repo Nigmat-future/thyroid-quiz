@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>注册 · ThyroMentor</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20260901a">
+  <link rel="stylesheet" href="/static/teach.css?v=20261204b">
+</head>
+<body class="teach">
+  <div class="page-backdrop"></div>
+
+  <main class="auth-shell">
+    <section class="panel auth-panel">
+      <a class="teach-auth-brand" href="/">
+        <svg class="teach-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M5 6c5 0 9 4 9 10s-3 10-7 10c-3 0-4-4-4-9S3 6 5 6Z"/>
+          <path d="M27 6c-5 0-9 4-9 10s3 10 7 10c3 0 4-4 4-9S29 6 27 6Z"/>
+          <path d="M13 14h6v5h-6z"/>
+        </svg>
+        <div>
+          <strong>ThyroMentor</strong>
+          <span>甲状腺 FNA 细胞学 AI 教学与评估平台</span>
+        </div>
+      </a>
+
+      <p class="eyebrow">受试者账号注册</p>
+      <h1 class="auth-title">创建账号</h1>
+      <p class="brand-copy">只需设置登录用户名和密码（约 5 秒），注册完成后将直接进入《受试者知情同意与基线信息表》。</p>
+
+      <form id="teach-register-form" class="form-grid" autocomplete="on">
+        <label class="field">
+          <span>用户名 *</span>
+          <input id="username" name="username" type="text" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]+" placeholder="3-32 位字母、数字或下划线（如学号或拼音）">
+        </label>
+        <label class="field">
+          <span>密码 *</span>
+          <input id="password" name="password" type="password" autocomplete="new-password" required minlength="6" maxlength="128" placeholder="至少 6 位">
+        </label>
+        <label class="field">
+          <span>确认密码 *</span>
+          <input id="password2" name="password2" type="password" autocomplete="new-password" required minlength="6" maxlength="128" placeholder="再次输入密码">
+        </label>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary" id="submit-btn">注册并填写知情同意与基线表</button>
+        </div>
+        <p class="feedback" id="feedback"></p>
+      </form>
+
+      <p class="auth-foot">已有账号？<a href="/login">直接登录</a></p>
+    </section>
+  </main>
+
+  <script type="module" src="/static/js/auth.js?v=20261204b"></script>
+</body>
+</html>

@@ -4249,3 +4249,61 @@ body.teach {
     min-height: 46px;
   }
 }
+
+/* 0-10 NRS 疲劳滑尺与开放题文本框（阶段一后测问卷） */
+.nrs-scale {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.nrs-btn {
+  min-height: 42px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-strong);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.nrs-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-faint);
+}
+
+.nrs-btn.is-selected {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--surface-strong);
+}
+
+.nrs-anchors {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.bq-textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-strong);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+@media (max-width: 760px) {
+  .nrs-scale {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

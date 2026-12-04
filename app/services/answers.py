@@ -27,6 +27,11 @@ def to_snapshot(answer: Answer, *, final_confirm_count: int | None = None) -> An
         image_feedback=answer.image_feedback or "",
         review_flag=bool(answer.review_flag),
         time_spent_seconds=answer.time_spent_seconds,
+        pre_ai_time_seconds=answer.pre_ai_time_seconds or 0,
+        post_ai_time_seconds=answer.post_ai_time_seconds or 0,
+        zoom_count=answer.zoom_count or 0,
+        pre_ai_zoom_count=answer.pre_ai_zoom_count or 0,
+        post_ai_zoom_count=answer.post_ai_zoom_count or 0,
         updated_at=answer.updated_at,
         pre_ai_answer_text=answer.pre_ai_answer_text,
         ai_revealed=answer.ai_revealed_at is not None,
@@ -39,6 +44,12 @@ def to_snapshot(answer: Answer, *, final_confirm_count: int | None = None) -> An
 
 def _capped_time(existing: int, incoming: int) -> int:
     return min(MAX_QUESTION_SECONDS, max(existing or 0, incoming or 0, 0))
+
+
+def _capped_count(existing: int, incoming: int | None, *, cap: int = 500) -> int:
+    if incoming is None:
+        return max(existing or 0, 0)
+    return min(cap, max(existing or 0, incoming or 0, 0))
 
 
 def _write_with_retry(db: Session, write):
@@ -76,6 +87,22 @@ def apply_answer_payload(
     )
     previous = existing.time_spent_seconds if existing else 0
     time_spent = _capped_time(previous, payload.time_spent_seconds)
+    pre_time = _capped_time(
+        existing.pre_ai_time_seconds if existing else 0,
+        payload.pre_ai_time_seconds if payload.pre_ai_time_seconds is not None else 0,
+    )
+    post_time = _capped_time(
+        existing.post_ai_time_seconds if existing else 0,
+        payload.post_ai_time_seconds if payload.post_ai_time_seconds is not None else 0,
+    )
+    zoom_total = _capped_count(existing.zoom_count if existing else 0, payload.zoom_count)
+    pre_zoom = _capped_count(
+        existing.pre_ai_zoom_count if existing else 0, payload.pre_ai_zoom_count
+    )
+    post_zoom = _capped_count(
+        existing.post_ai_zoom_count if existing else 0, payload.post_ai_zoom_count
+    )
+    zoom_total = max(zoom_total, pre_zoom + post_zoom)
     if existing is None:
         existing = Answer(
             attempt_id=attempt.id,
@@ -85,6 +112,11 @@ def apply_answer_payload(
             image_feedback=payload.image_feedback,
             review_flag=1 if payload.review_flag else 0,
             time_spent_seconds=time_spent,
+            pre_ai_time_seconds=pre_time,
+            post_ai_time_seconds=post_time,
+            zoom_count=zoom_total,
+            pre_ai_zoom_count=pre_zoom,
+            post_ai_zoom_count=post_zoom,
             ai_disagree_reason=payload.ai_disagree_reason or "",
             updated_at=now,
         )
@@ -101,6 +133,11 @@ def apply_answer_payload(
         existing.image_feedback = payload.image_feedback
         existing.review_flag = 1 if payload.review_flag else 0
         existing.time_spent_seconds = time_spent
+        existing.pre_ai_time_seconds = pre_time
+        existing.post_ai_time_seconds = post_time
+        existing.zoom_count = zoom_total
+        existing.pre_ai_zoom_count = pre_zoom
+        existing.post_ai_zoom_count = post_zoom
         if payload.ai_disagree_reason is not None:
             existing.ai_disagree_reason = payload.ai_disagree_reason
         existing.updated_at = now

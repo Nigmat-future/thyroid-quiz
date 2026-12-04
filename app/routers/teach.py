@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import statistics
 from collections.abc import Iterator
 from datetime import datetime
 
@@ -41,6 +42,7 @@ from app.models import (
     Task,
     User,
     UserBaseline,
+    UserPostSurvey,
 )
 from app.schemas import AnswerSnapshot, AttemptInProgress
 from app.schemas_teach import (
@@ -52,6 +54,8 @@ from app.schemas_teach import (
     BaselineSubmitInput,
     BaselineView,
     FinalAnswerInput,
+    PostTrainingSurveyInput,
+    PostTrainingSurveyView,
     TeachAttemptCreate,
 )
 from app.services.answers import to_snapshot
@@ -233,6 +237,7 @@ def list_teach_tasks(
                 "trial_arm": user.trial_arm,
                 "trial_arm_label": TRIAL_ARM_LABELS.get(user.trial_arm or "", ""),
                 "enrollment_full": user.role == ROLE_DOCTOR and not user.trial_arm,
+                "post_training_completed": user.post_training_completed,
                 "training_batches": settings.teach_training_batches,
                 "n_questions": len(questions),
                 "n_with_ai": len(with_ai),
@@ -825,10 +830,8 @@ def submit_my_baseline(
 
     if user.baseline_completed_at is None:
         user.baseline_completed_at = now
-    if not (user.display_name and user.display_name.strip()):
-        user.display_name = payload.name
-    if not (user.work_hospital and user.work_hospital.strip()):
-        user.work_hospital = payload.school
+    user.display_name = payload.name
+    user.work_hospital = payload.school
     db.commit()
     db.refresh(row)
     db.refresh(user)
@@ -994,6 +997,190 @@ def export_teach_baselines_csv(
     )
 
 
+# ---------- 阶段一（前 500 题）完成后测问卷 ----------
+
+
+def _ai_attitude_scores(att: object) -> tuple[float, float, float, float, float] | None:
+    if not isinstance(att, list) or len(att) < 10:
+        return None
+    vals = [int(x) for x in att[:10]]
+    dim1 = sum(vals[0:3]) / 3
+    dim2 = sum(vals[3:6]) / 3
+    dim3_items = [6 - vals[6], 6 - vals[7]]
+    dim3 = sum(dim3_items) / 2
+    dim4 = sum(vals[8:10]) / 2
+    total = sum([*vals[0:6], *dim3_items, *vals[8:10]]) / 10
+    return dim1, dim2, dim3, dim4, total
+
+
+def _post_survey_view(user: User, row: UserPostSurvey | None) -> PostTrainingSurveyView:
+    if row is None:
+        return PostTrainingSurveyView(
+            completed=user.post_training_completed,
+            completed_at=user.post_training_completed_at,
+        )
+    try:
+        payload = json.loads(row.payload_json or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    return PostTrainingSurveyView(
+        completed=True,
+        completed_at=user.post_training_completed_at or row.updated_at,
+        payload=payload if isinstance(payload, dict) else {},
+    )
+
+
+@teach_router.get("/post-training", response_model=PostTrainingSurveyView)
+def get_my_post_training(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PostTrainingSurveyView:
+    row = db.scalar(select(UserPostSurvey).where(UserPostSurvey.user_id == user.id))
+    return _post_survey_view(user, row)
+
+
+@teach_router.post(
+    "/post-training",
+    response_model=PostTrainingSurveyView,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_my_post_training(
+    payload: PostTrainingSurveyInput,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PostTrainingSurveyView:
+    now = datetime.utcnow()
+    data_dict = payload.model_dump()
+    row = db.scalar(select(UserPostSurvey).where(UserPostSurvey.user_id == user.id))
+    if row is None:
+        row = UserPostSurvey(
+            user_id=user.id,
+            payload_json=json.dumps(data_dict, ensure_ascii=False),
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(row)
+    else:
+        row.payload_json = json.dumps(data_dict, ensure_ascii=False)
+        row.updated_at = now
+    if user.post_training_completed_at is None:
+        user.post_training_completed_at = now
+    db.commit()
+    db.refresh(row)
+    db.refresh(user)
+    return _post_survey_view(user, row)
+
+
+_POST_EXPORT_HEADER = [
+    "user_id",
+    "username",
+    "display_name",
+    "trial_arm",
+    "completed_at",
+    *[f"post_ai_att_{i}" for i in range(1, 11)],
+    "post_ai_att_dim1_usage_mean",
+    "post_ai_att_dim2_trust_mean",
+    "post_ai_att_dim3_critical_rev_mean",
+    "post_ai_att_dim4_ethics_mean",
+    "post_ai_att_total_mean",
+    "delta_ai_att_dim1_usage",
+    "delta_ai_att_dim2_trust",
+    "delta_ai_att_dim3_critical_rev",
+    "delta_ai_att_dim4_ethics",
+    "delta_ai_att_total",
+    "fatigue_nrs",
+    "eye_fatigue",
+    "focus_level",
+    "fatigue_change",
+    "perceived_gain",
+    "test_confidence",
+    "most_helpful",
+    "perceived_difficulty",
+    "feedback_text",
+]
+
+
+def _export_post_training_rows(db: Session) -> Iterator[bytes]:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+
+    def flush() -> bytes:
+        data = buf.getvalue().encode("utf-8")
+        buf.seek(0)
+        buf.truncate()
+        return data
+
+    writer.writerow(_POST_EXPORT_HEADER)
+    yield b"\xef\xbb\xbf" + flush()
+
+    baselines_by_uid: dict[int, tuple[float, float, float, float, float]] = {}
+    for b in db.scalars(select(UserBaseline)).all():
+        try:
+            bdata = json.loads(b.payload_json or "{}")
+        except (TypeError, ValueError):
+            bdata = {}
+        scores = _ai_attitude_scores(bdata.get("ai_attitude"))
+        if scores is not None:
+            baselines_by_uid[b.user_id] = scores
+
+    rows = db.execute(
+        select(UserPostSurvey, User)
+        .join(User, User.id == UserPostSurvey.user_id)
+        .order_by(UserPostSurvey.created_at.asc(), UserPostSurvey.id.asc())
+    ).all()
+    for survey, user in rows:
+        try:
+            data = json.loads(survey.payload_json or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        att = data.get("ai_attitude") if isinstance(data.get("ai_attitude"), list) else []
+        att_vals = [int(x) for x in att[:10]] if len(att) >= 10 else []
+        post_scores = _ai_attitude_scores(att_vals)
+        base_scores = baselines_by_uid.get(user.id)
+        if post_scores is not None:
+            post_fmt = [f"{v:.3f}" for v in post_scores]
+        else:
+            post_fmt = [""] * 5
+        if post_scores is not None and base_scores is not None:
+            delta_fmt = [f"{p - b:.3f}" for p, b in zip(post_scores, base_scores, strict=True)]
+        else:
+            delta_fmt = [""] * 5
+        completed_at = user.post_training_completed_at or survey.updated_at
+        writer.writerow(
+            [
+                user.id,
+                user.username,
+                user.display_name or "",
+                user.trial_arm or "",
+                completed_at.isoformat() if completed_at else "",
+                *(att_vals if len(att_vals) == 10 else [""] * 10),
+                *post_fmt,
+                *delta_fmt,
+                data.get("fatigue_nrs", ""),
+                data.get("eye_fatigue", ""),
+                data.get("focus_level", ""),
+                data.get("fatigue_change", ""),
+                data.get("perceived_gain", ""),
+                data.get("test_confidence", ""),
+                data.get("most_helpful", ""),
+                data.get("perceived_difficulty", ""),
+                data.get("feedback_text", ""),
+            ]
+        )
+        yield flush()
+
+
+@teach_router.get("/post-training/export.csv")
+def export_teach_post_training_csv(
+    _: User = Depends(require_role(ROLE_ADMIN)), db: Session = Depends(get_db)
+) -> StreamingResponse:
+    return StreamingResponse(
+        _export_post_training_rows(db),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="teach_post_training.csv"'},
+    )
+
+
 # ---------- admin：导出人机对照数据 ----------
 
 _EXPORT_HEADER = [
@@ -1025,6 +1212,13 @@ _EXPORT_HEADER = [
     "ai_effect",
     "ai_disagree_reason",
     "time_spent_seconds",
+    "pre_ai_time_seconds",
+    "post_ai_time_seconds",
+    "zoomed",
+    "zoom_count",
+    "pre_ai_zoom_count",
+    "post_ai_zoom_count",
+    "is_fast_response",
     "final_confirm_count",
     "final_revision_count",
     "first_final_answer",
@@ -1168,6 +1362,13 @@ def _export_rows(db: Session) -> Iterator[bytes]:
                 effect,
                 answer.ai_disagree_reason or "",
                 answer.time_spent_seconds,
+                answer.pre_ai_time_seconds or 0,
+                answer.post_ai_time_seconds or 0,
+                _flag((answer.zoom_count or 0) > 0),
+                answer.zoom_count or 0,
+                answer.pre_ai_zoom_count or 0,
+                answer.post_ai_zoom_count or 0,
+                _flag(bool(answer.answer_text) and (answer.time_spent_seconds or 0) < 2),
                 confirm_count,
                 revision_count,
                 first_final_answer,
@@ -1294,4 +1495,170 @@ def export_teach_final_revisions_csv(
         _export_final_revision_rows(db),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="teach_final_revisions.csv"'},
+    )
+
+
+_QC_EXPORT_HEADER = [
+    "user_id",
+    "username",
+    "display_name",
+    "trial_arm",
+    "baseline_completed",
+    "post_training_completed",
+    "total_answered",
+    "training_answered",
+    "test_answered",
+    "fast_response_count",
+    "fast_response_rate",
+    "median_time_seconds",
+    "median_pre_ai_time_seconds",
+    "median_post_ai_time_seconds",
+    "zoomed_questions",
+    "zoom_rate",
+    "post_ai_zoomed_questions",
+    "post_ai_zoom_rate",
+    "total_zoom_opens",
+    "max_same_option_streak",
+    "max_same_option_label",
+    "final_revision_questions",
+    "total_final_revisions",
+]
+
+
+def _longest_streak(labels: list[str]) -> tuple[int, str]:
+    best_len = 0
+    best_label = ""
+    cur_len = 0
+    cur_label = ""
+    for label in labels:
+        if not label:
+            cur_len = 0
+            cur_label = ""
+            continue
+        if label == cur_label:
+            cur_len += 1
+        else:
+            cur_label = label
+            cur_len = 1
+        if cur_len > best_len:
+            best_len = cur_len
+            best_label = cur_label
+    return best_len, best_label
+
+
+def _fmt_median(values: list[int]) -> str:
+    return f"{statistics.median(values):.2f}" if values else ""
+
+
+def _export_qc_summary_rows(db: Session) -> Iterator[bytes]:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+
+    def flush() -> bytes:
+        data = buf.getvalue().encode("utf-8")
+        buf.seek(0)
+        buf.truncate()
+        return data
+
+    writer.writerow(_QC_EXPORT_HEADER)
+    yield b"\xef\xbb\xbf" + flush()
+
+    users = list(
+        db.scalars(select(User).where(User.role == ROLE_DOCTOR).order_by(User.id.asc())).all()
+    )
+    rev_counts: dict[int, int] = {}
+    for aid, cnt in db.execute(
+        select(AnswerFinalRevision.answer_id, func.count(AnswerFinalRevision.id)).group_by(
+            AnswerFinalRevision.answer_id
+        )
+    ).all():
+        rev_counts[int(aid)] = int(cnt)
+
+    rows = db.execute(
+        select(Answer, Attempt, Question)
+        .join(Attempt, Attempt.id == Answer.attempt_id)
+        .join(Question, Question.id == Answer.question_id)
+        .where(Answer.answer_text != "")
+    ).all()
+
+    by_user: dict[int, list[tuple[int, int, Answer, Attempt]]] = {}
+    pos_cache: dict[int, dict[int, int]] = {}
+    for answer, attempt, question in rows:
+        if attempt.id not in pos_cache:
+            pos_cache[attempt.id] = {qid: i for i, qid in enumerate(attempt.question_order or [])}
+        disp = pos_cache[attempt.id].get(question.id, question.batch_position)
+        by_user.setdefault(attempt.user_id, []).append((attempt.batch_index, disp, answer, attempt))
+
+    for user in users:
+        entries = sorted(by_user.get(user.id, []), key=lambda item: (item[0], item[1], item[2].id))
+        total_ans = len(entries)
+        train_ans = sum(1 for b, _, _, _ in entries if batch_phase(b) == "training")
+        test_ans = total_ans - train_ans
+        times = [int(a.time_spent_seconds or 0) for _, _, a, _ in entries]
+        pre_times = [
+            int(a.pre_ai_time_seconds or 0)
+            for _, _, a, _ in entries
+            if (a.pre_ai_time_seconds or 0) > 0
+        ]
+        post_times = [
+            int(a.post_ai_time_seconds or 0)
+            for _, _, a, _ in entries
+            if a.ai_revealed_at is not None
+        ]
+        fast_cnt = sum(1 for t in times if t < 2)
+        fast_rate = f"{fast_cnt / total_ans:.4f}" if total_ans else ""
+        zoomed_q = sum(1 for _, _, a, _ in entries if (a.zoom_count or 0) > 0)
+        zoom_rate = f"{zoomed_q / total_ans:.4f}" if total_ans else ""
+        ai_entries = [a for _, _, a, _ in entries if a.ai_revealed_at is not None]
+        post_zoom_q = sum(1 for a in ai_entries if (a.post_ai_zoom_count or 0) > 0)
+        post_zoom_rate = f"{post_zoom_q / len(ai_entries):.4f}" if ai_entries else ""
+        total_zooms = sum(int(a.zoom_count or 0) for _, _, a, _ in entries)
+        streak_len, streak_label = _longest_streak([a.answer_text for _, _, a, _ in entries])
+
+        rev_q = 0
+        rev_total = 0
+        for _, _, a, _ in entries:
+            cnt = rev_counts.get(a.id, 0)
+            if cnt > 1:
+                rev_q += 1
+                rev_total += cnt - 1
+
+        writer.writerow(
+            [
+                user.id,
+                user.username,
+                user.display_name or "",
+                user.trial_arm or "",
+                _flag(user.baseline_completed),
+                _flag(user.post_training_completed),
+                total_ans,
+                train_ans,
+                test_ans,
+                fast_cnt,
+                fast_rate,
+                _fmt_median(times),
+                _fmt_median(pre_times),
+                _fmt_median(post_times),
+                zoomed_q,
+                zoom_rate,
+                post_zoom_q,
+                post_zoom_rate,
+                total_zooms,
+                streak_len,
+                streak_label,
+                rev_q,
+                rev_total,
+            ]
+        )
+        yield flush()
+
+
+@teach_router.get("/qc-summary.csv")
+def export_teach_qc_summary_csv(
+    _: User = Depends(require_role(ROLE_ADMIN)), db: Session = Depends(get_db)
+) -> StreamingResponse:
+    return StreamingResponse(
+        _export_qc_summary_rows(db),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="teach_qc_summary.csv"'},
     )

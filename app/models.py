@@ -123,6 +123,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(16), nullable=False, default=ROLE_DOCTOR)
     trial_arm: Mapped[str | None] = mapped_column(String(24), nullable=True)
     baseline_completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    post_training_completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     is_active: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False
@@ -131,6 +132,10 @@ class User(Base):
     @property
     def baseline_completed(self) -> bool:
         return self.baseline_completed_at is not None
+
+    @property
+    def post_training_completed(self) -> bool:
+        return self.post_training_completed_at is not None
 
     @property
     def profile_complete(self) -> bool:
@@ -339,6 +344,21 @@ class Answer(Base):
     image_feedback: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     review_flag: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     time_spent_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pre_ai_time_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    post_ai_time_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    zoom_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    pre_ai_zoom_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    post_ai_zoom_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     is_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # AI 教学评估：查看 AI 建议那一刻的首答快照、查看时间、与 AI 不一致时的理由
     pre_ai_answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -401,6 +421,26 @@ class UserBaseline(Base):
     )
     consent_confirmed: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     consent_items_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship("User", foreign_keys=[user_id])
+
+
+class UserPostSurvey(Base):
+    """阶段一（前 500 题读片训练）完成后的简短后测问卷：AI 信任/依赖变化 + 主观收获 + 疲劳感。"""
+
+    __tablename__ = "user_post_surveys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
     payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False

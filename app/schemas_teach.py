@@ -298,3 +298,60 @@ class BaselineView(BaseModel):
     completed_at: datetime | None = None
     consent: dict[str, bool] | None = None
     payload: dict | None = None
+
+
+# ===== 阶段一（前 500 题）完成后测问卷 =====
+
+POST_FATIGUE_CHANGES = ("明显减轻", "略有减轻", "基本不变", "略有加重", "明显加重")
+POST_MOST_HELPFUL = (
+    "大量阅片积累的形态直觉",
+    "逐题判断后的思路复盘",
+    "AI 给出的特征提示与解析",
+    "重复接触典型与不典型病例",
+    "帮助不大",
+)
+POST_DIFFICULTY = ("太简单", "偏简单", "适中", "偏难", "太难")
+
+
+class PostTrainingSurveyInput(BaseModel):
+    # 与基线 Q12 完全同口径的 10 题 AI 态度与信任量表（1–5），用于 Pre–Post 配对分析
+    ai_attitude: list[int] = Field(min_length=10, max_length=10)
+    # 疲劳感与当前状态
+    fatigue_nrs: int = Field(ge=0, le=10)
+    eye_fatigue: int = Field(ge=1, le=5)
+    focus_level: int = Field(ge=1, le=5)
+    fatigue_change: str
+    # 主观收获
+    perceived_gain: int = Field(ge=1, le=5)
+    test_confidence: int = Field(ge=1, le=5)
+    most_helpful: str
+    perceived_difficulty: str
+    feedback_text: str = Field(default="", max_length=1000)
+
+    @field_validator("ai_attitude")
+    @classmethod
+    def _validate_post_ai_attitude(cls, values: list[int]) -> list[int]:
+        if len(values) != 10 or any(v not in (1, 2, 3, 4, 5) for v in values):
+            raise ValueError("AI 信任与态度量表共 10 题，每题须为 1–5 分")
+        return values
+
+    @field_validator("feedback_text")
+    @classmethod
+    def _strip_feedback(cls, value: str) -> str:
+        return (value or "").strip()
+
+    @model_validator(mode="after")
+    def _validate_post_choices(self) -> PostTrainingSurveyInput:
+        if self.fatigue_change not in POST_FATIGUE_CHANGES:
+            raise ValueError("「疲劳感变化」选项无效")
+        if self.most_helpful not in POST_MOST_HELPFUL:
+            raise ValueError("「最有帮助的方面」选项无效")
+        if self.perceived_difficulty not in POST_DIFFICULTY:
+            raise ValueError("「整体难度感受」选项无效")
+        return self
+
+
+class PostTrainingSurveyView(BaseModel):
+    completed: bool
+    completed_at: datetime | None = None
+    payload: dict | None = None

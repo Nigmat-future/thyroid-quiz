@@ -152,6 +152,41 @@ function bindRegister() {
   });
 }
 
+function bindTeachRegister() {
+  const form = $("teach-register-form");
+  if (!form) return;
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFeedback("");
+    const username = $("username").value.trim();
+    const password = $("password").value;
+    const password2 = $("password2").value;
+
+    if (!/^[A-Za-z0-9_]{3,32}$/.test(username)) {
+      showFeedback("用户名仅允许 3-32 位字母、数字或下划线");
+      return;
+    }
+    if (password.length < 6) {
+      showFeedback("密码至少 6 位");
+      return;
+    }
+    if (password !== password2) {
+      showFeedback("两次输入的密码不一致");
+      return;
+    }
+
+    disable(form, true);
+    try {
+      await apiPost("/api/auth/register", { username, password });
+      showFeedback("注册成功，正在进入知情同意与基线信息表…", "success");
+      window.location.href = "/teach/baseline";
+    } catch (err) {
+      showFeedback(err.message || "注册失败");
+      disable(form, false);
+    }
+  });
+}
+
 function bindForgot() {
   const form = $("forgot-form");
   if (!form) return;
@@ -203,4 +238,5 @@ applyTeachingSiteChrome({ page: "auth" });
 enhancePasswordInputs();
 bindLogin();
 bindRegister();
+bindTeachRegister();
 bindForgot();

@@ -68,9 +68,31 @@ class UserProfileFields(BaseModel):
         return self
 
 
-class UserCreate(UserProfileFields):
+class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=32)
     password: str = Field(min_length=6, max_length=128)
+    # 研究站注册时全部必填（由路由按 SITE_PROFILE 严格校验）；教学站可精简为用户名+密码，
+    # 姓名/院校等真实信息紧接着在《知情同意与基线信息表》中填写并同步。
+    display_name: str | None = Field(default=None, max_length=128)
+    work_hospital: str | None = Field(default=None, max_length=256)
+    physician_title: str | None = Field(default=None, max_length=64)
+    career_stage: str | None = Field(default=None, max_length=32)
+    career_stage_other: str | None = Field(default=None, max_length=128)
+    license_years: int | None = Field(default=None, ge=0, le=80)
+
+    @field_validator("display_name", "work_hospital", "physician_title", "career_stage_other")
+    @classmethod
+    def _strip_optional_create_text(cls, v: str | None) -> str | None:
+        return _clean_text(v)
+
+    @field_validator("career_stage")
+    @classmethod
+    def _validate_optional_create_career(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if v not in ALL_CAREER_STAGES:
+            raise ValueError(_career_stage_error())
+        return v
 
 
 class UserLogin(BaseModel):
@@ -108,6 +130,7 @@ class UserPublic(BaseModel):
     role: str
     trial_arm: str | None = None
     baseline_completed: bool = False
+    post_training_completed: bool = False
     is_active: int
     created_at: datetime
 
@@ -292,6 +315,11 @@ class AnswerInput(BaseModel):
     image_feedback: str = Field(default="", max_length=16)
     review_flag: bool = False
     time_spent_seconds: int = Field(default=0, ge=0)
+    pre_ai_time_seconds: int | None = Field(default=None, ge=0)
+    post_ai_time_seconds: int | None = Field(default=None, ge=0)
+    zoom_count: int | None = Field(default=None, ge=0)
+    pre_ai_zoom_count: int | None = Field(default=None, ge=0)
+    post_ai_zoom_count: int | None = Field(default=None, ge=0)
     # None = 不改动（研究站与旧版前端不会带这个字段）
     ai_disagree_reason: str | None = Field(default=None, max_length=1000)
 
@@ -324,6 +352,11 @@ class AnswerSnapshot(BaseModel):
     image_feedback: str = ""
     review_flag: bool = False
     time_spent_seconds: int = 0
+    pre_ai_time_seconds: int = 0
+    post_ai_time_seconds: int = 0
+    zoom_count: int = 0
+    pre_ai_zoom_count: int = 0
+    post_ai_zoom_count: int = 0
     updated_at: datetime
     pre_ai_answer_text: str | None = None
     ai_revealed: bool = False

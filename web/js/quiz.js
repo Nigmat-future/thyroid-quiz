@@ -98,6 +98,11 @@ function ensureAnswer(questionId) {
       image_feedback: "",
       review_flag: false,
       time_spent_seconds: 0,
+      pre_ai_time_seconds: 0,
+      post_ai_time_seconds: 0,
+      zoom_count: 0,
+      pre_ai_zoom_count: 0,
+      post_ai_zoom_count: 0,
       ai_disagree_reason: "",
       pre_ai_answer_text: null,
       ai_revealed: false,
@@ -145,6 +150,17 @@ function accrueCurrentTime() {
     const next = Math.min(MAX_QUESTION_SECONDS, Math.max(0, cur.time_spent_seconds || 0) + elapsed);
     if (next !== cur.time_spent_seconds) {
       cur.time_spent_seconds = next;
+      if (cur.ai_revealed) {
+        cur.post_ai_time_seconds = Math.min(
+          MAX_QUESTION_SECONDS,
+          Math.max(0, cur.post_ai_time_seconds || 0) + elapsed,
+        );
+      } else {
+        cur.pre_ai_time_seconds = Math.min(
+          MAX_QUESTION_SECONDS,
+          Math.max(0, cur.pre_ai_time_seconds || 0) + elapsed,
+        );
+      }
       markDirty(cur);
     }
     questionEnterAt = Date.now();
@@ -196,6 +212,11 @@ function persistLocal() {
       image_feedback: cur.image_feedback || "",
       review_flag: Boolean(cur.review_flag),
       time_spent_seconds: Math.max(0, cur.time_spent_seconds || 0),
+      pre_ai_time_seconds: Math.max(0, cur.pre_ai_time_seconds || 0),
+      post_ai_time_seconds: Math.max(0, cur.post_ai_time_seconds || 0),
+      zoom_count: Math.max(0, cur.zoom_count || 0),
+      pre_ai_zoom_count: Math.max(0, cur.pre_ai_zoom_count || 0),
+      post_ai_zoom_count: Math.max(0, cur.post_ai_zoom_count || 0),
       ai_disagree_reason: cur.ai_disagree_reason || "",
       dirty: Boolean(cur.dirty),
     };
@@ -218,6 +239,11 @@ function mergeLocalBackup(store) {
     cur.image_feedback = local.image_feedback ?? cur.image_feedback ?? "";
     cur.review_flag = Boolean(local.review_flag);
     cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, local.time_spent_seconds || 0);
+    cur.pre_ai_time_seconds = Math.max(cur.pre_ai_time_seconds || 0, local.pre_ai_time_seconds || 0);
+    cur.post_ai_time_seconds = Math.max(cur.post_ai_time_seconds || 0, local.post_ai_time_seconds || 0);
+    cur.zoom_count = Math.max(cur.zoom_count || 0, local.zoom_count || 0);
+    cur.pre_ai_zoom_count = Math.max(cur.pre_ai_zoom_count || 0, local.pre_ai_zoom_count || 0);
+    cur.post_ai_zoom_count = Math.max(cur.post_ai_zoom_count || 0, local.post_ai_zoom_count || 0);
     cur.ai_disagree_reason = local.ai_disagree_reason || cur.ai_disagree_reason || "";
     markDirty(cur);
   }
@@ -323,6 +349,11 @@ async function load() {
       image_feedback: a.image_feedback || "",
       review_flag: Boolean(a.review_flag),
       time_spent_seconds: Math.max(0, a.time_spent_seconds || 0),
+      pre_ai_time_seconds: Math.max(0, a.pre_ai_time_seconds || 0),
+      post_ai_time_seconds: Math.max(0, a.post_ai_time_seconds || 0),
+      zoom_count: Math.max(0, a.zoom_count || 0),
+      pre_ai_zoom_count: Math.max(0, a.pre_ai_zoom_count || 0),
+      post_ai_zoom_count: Math.max(0, a.post_ai_zoom_count || 0),
       ai_disagree_reason: a.ai_disagree_reason || "",
       pre_ai_answer_text: a.pre_ai_answer_text ?? null,
       ai_revealed: Boolean(a.ai_revealed),
@@ -1149,6 +1180,11 @@ function collectDirtyBatch() {
       image_feedback: cur.image_feedback || "",
       review_flag: Boolean(cur.review_flag),
       time_spent_seconds: Math.max(0, Math.min(MAX_QUESTION_SECONDS, cur.time_spent_seconds || 0)),
+      pre_ai_time_seconds: Math.max(0, Math.min(MAX_QUESTION_SECONDS, cur.pre_ai_time_seconds || 0)),
+      post_ai_time_seconds: Math.max(0, Math.min(MAX_QUESTION_SECONDS, cur.post_ai_time_seconds || 0)),
+      zoom_count: Math.max(0, cur.zoom_count || 0),
+      pre_ai_zoom_count: Math.max(0, cur.pre_ai_zoom_count || 0),
+      post_ai_zoom_count: Math.max(0, cur.post_ai_zoom_count || 0),
     };
     if (aiPanel) item.ai_disagree_reason = cur.ai_disagree_reason || "";
     items.push(item);
@@ -1165,6 +1201,11 @@ function applySavedSnapshots(snapshots, batch) {
     cur.image_feedback = saved.image_feedback || "";
     cur.review_flag = Boolean(saved.review_flag);
     cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, saved.time_spent_seconds || 0);
+    cur.pre_ai_time_seconds = Math.max(cur.pre_ai_time_seconds || 0, saved.pre_ai_time_seconds || 0);
+    cur.post_ai_time_seconds = Math.max(cur.post_ai_time_seconds || 0, saved.post_ai_time_seconds || 0);
+    cur.zoom_count = Math.max(cur.zoom_count || 0, saved.zoom_count || 0);
+    cur.pre_ai_zoom_count = Math.max(cur.pre_ai_zoom_count || 0, saved.pre_ai_zoom_count || 0);
+    cur.post_ai_zoom_count = Math.max(cur.post_ai_zoom_count || 0, saved.post_ai_zoom_count || 0);
     cur.ai_disagree_reason = saved.ai_disagree_reason || "";
     cur.pre_ai_answer_text = saved.pre_ai_answer_text ?? null;
     cur.ai_revealed = Boolean(saved.ai_revealed) || cur.ai_revealed;
@@ -1416,6 +1457,16 @@ function retryCurrentImage() {
 function openCurrentLightbox() {
   if (!$("image-error")?.classList.contains("hidden")) return;
   const q = currentQuestion();
+  const cur = ensureAnswer(q.id);
+  cur.zoom_count = (cur.zoom_count || 0) + 1;
+  if (cur.ai_revealed) {
+    cur.post_ai_zoom_count = (cur.post_ai_zoom_count || 0) + 1;
+  } else {
+    cur.pre_ai_zoom_count = (cur.pre_ai_zoom_count || 0) + 1;
+  }
+  markDirty(cur);
+  persistLocal();
+  scheduleSave();
   const pos = `第 ${currentIdx + 1}/${attempt.questions.length} 题`;
   const aiSummary = aiPanel?.getRevealedSummary(q.id);
   const caption = aiSummary

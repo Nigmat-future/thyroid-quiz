@@ -112,10 +112,20 @@ def create_app() -> FastAPI:
         name = "teach_home.html" if settings.is_teaching_site else "index.html"
         return FileResponse(WEB_ROOT / name, headers={"Cache-Control": HTML_CACHE_CONTROL})
 
+    async def _register() -> FileResponse:
+        name = "teach_register.html" if settings.is_teaching_site else "register.html"
+        return FileResponse(WEB_ROOT / name, headers={"Cache-Control": HTML_CACHE_CONTROL})
+
     app.add_api_route("/", _home, include_in_schema=False, methods=["GET"])
     app.add_api_route(
         "/teach/baseline",
         _page("teach_baseline.html"),
+        include_in_schema=False,
+        methods=["GET"],
+    )
+    app.add_api_route(
+        "/teach/post-training",
+        _page("teach_post_training.html"),
         include_in_schema=False,
         methods=["GET"],
     )
@@ -126,9 +136,7 @@ def create_app() -> FastAPI:
         methods=["GET"],
     )
     app.add_api_route("/login", _page("login.html"), include_in_schema=False, methods=["GET"])
-    app.add_api_route(
-        "/register", _page("register.html"), include_in_schema=False, methods=["GET"]
-    )
+    app.add_api_route("/register", _register, include_in_schema=False, methods=["GET"])
     app.add_api_route(
         "/forgot", _page("forgot.html"), include_in_schema=False, methods=["GET"]
     )

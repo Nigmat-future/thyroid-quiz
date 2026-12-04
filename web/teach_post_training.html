@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>阶段一后测问卷 · ThyroMentor</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20260901a">
+  <link rel="stylesheet" href="/static/teach.css?v=20261204b">
+</head>
+<body class="teach teach-baseline-page">
+  <div class="page-backdrop"></div>
+
+  <header class="teach-topbar">
+    <a class="teach-brand" href="/">
+      <svg class="teach-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5 6c5 0 9 4 9 10s-3 10-7 10c-3 0-4-4-4-9S3 6 5 6Z"/>
+        <path d="M27 6c-5 0-9 4-9 10s3 10 7 10c3 0 4-4 4-9S29 6 27 6Z"/>
+        <path d="M13 14h6v5h-6z"/>
+      </svg>
+      <span class="teach-brand-text">
+        <strong>ThyroMentor</strong>
+        <small>甲状腺 FNA 细胞学 AI 教学与评估</small>
+      </span>
+    </a>
+    <nav class="teach-nav" aria-label="主导航">
+      <a href="/" class="nav-link">病例作答</a>
+      <a href="/teach/post-training" class="nav-link active" aria-current="page">阶段一后测问卷</a>
+    </nav>
+    <span class="teach-user" id="teach-user"></span>
+  </header>
+
+  <main class="page-shell baseline-shell" id="post-shell">
+    <header class="baseline-head">
+      <p class="home-kicker">阶段一「读片训练」完成 · 解锁「病理小测」前填写</p>
+      <h1>阶段一体验与状态简短问卷</h1>
+      <p class="baseline-sub">恭喜完成前 500 例读片训练！本问卷仅需约 1–2 分钟，完成后将立即解锁阶段二「病理小测」。</p>
+    </header>
+
+    <section class="panel baseline-done-card hidden" id="post-already-done">
+      <h2>已完成阶段一后测问卷</h2>
+      <p class="brand-copy" id="post-done-meta">阶段二「病理小测」已为你解锁，现在可以返回工作台开始测评。</p>
+      <div class="actions">
+        <a href="/" class="btn btn-primary">返回工作台，开始「病理小测」</a>
+      </div>
+    </section>
+
+    <form id="post-form" class="panel hidden" novalidate>
+      <!-- 一、AI 信任与态度变化（同口径 10 题，用于 Pre-Post 配对比较） -->
+      <div class="baseline-matrix-head" style="margin-top:0">
+        <div>
+          <h3 class="baseline-group-title" style="margin:0">一、当前对 AI 的信任与使用态度 <small>10 条目，5 级评定</small></h3>
+          <p class="bq-hint">完成前 500 例读片后，请根据你<strong>此刻的真实看法</strong>重新评定下列陈述，无对错之分。</p>
+        </div>
+        <span class="chip chip-muted" id="post-ai-progress">已评定 0 / 10</span>
+      </div>
+      <div id="post-ai-root" class="baseline-matrix-root"></div>
+
+      <!-- 二、当前疲劳感与专注状态 -->
+      <h3 class="baseline-group-title" style="margin-top:26px">二、当前疲劳感与状态评估</h3>
+
+      <div class="bq-item" data-field="fatigue_nrs">
+        <p class="bq-label"><span class="bq-num">1</span>你此刻的整体疲劳感打几分？ * <span class="bq-inline-hint">（0 = 完全不累，10 = 极度疲劳）</span></p>
+        <div class="nrs-scale" id="fatigue-nrs-root" role="radiogroup" aria-label="当前整体疲劳感 0 到 10 分"></div>
+        <div class="nrs-anchors"><span>0 · 完全不累</span><span>5 · 中度疲劳</span><span>10 · 极度疲劳</span></div>
+      </div>
+
+      <div class="bq-item" data-field="eye_fatigue">
+        <p class="bq-label"><span class="bq-num">2</span>当前眼睛酸胀 / 视觉疲劳程度 *</p>
+        <div class="bq-pills" data-post-radio="eye_fatigue"></div>
+      </div>
+
+      <div class="bq-item" data-field="focus_level">
+        <p class="bq-label"><span class="bq-num">3</span>当前注意力集中程度 *</p>
+        <div class="bq-pills" data-post-radio="focus_level"></div>
+      </div>
+
+      <div class="bq-item" data-field="fatigue_change">
+        <p class="bq-label"><span class="bq-num">4</span>与开始读片前相比，当前疲劳感的变化 *</p>
+        <div class="bq-pills" data-post-radio="fatigue_change"></div>
+      </div>
+
+      <!-- 三、主观收获与难度感受 -->
+      <h3 class="baseline-group-title" style="margin-top:24px">三、阶段一主观收获</h3>
+
+      <div class="bq-item" data-field="perceived_gain">
+        <p class="bq-label"><span class="bq-num">5</span>经过前 500 例读片训练，你觉得自己对甲状腺乳头状癌镜下特征的辨认能力提升如何？ *</p>
+        <div class="bq-pills" data-post-radio="perceived_gain"></div>
+      </div>
+
+      <div class="bq-item" data-field="test_confidence">
+        <p class="bq-label"><span class="bq-num">6</span>你对接下来独立完成「病理小测」（后 500 例）的信心程度 *</p>
+        <div class="bq-pills" data-post-radio="test_confidence"></div>
+      </div>
+
+      <div class="bq-item" data-field="most_helpful">
+        <p class="bq-label"><span class="bq-num">7</span>本阶段训练中，你觉得最有帮助的方面是？ *</p>
+        <div class="bq-pills" data-post-radio="most_helpful"></div>
+      </div>
+
+      <div class="bq-item" data-field="perceived_difficulty">
+        <p class="bq-label"><span class="bq-num">8</span>总体而言，你对本次读片训练难度的感受 *</p>
+        <div class="bq-pills" data-post-radio="perceived_difficulty"></div>
+      </div>
+
+      <div class="bq-item" style="border-bottom:0">
+        <label class="bq-label" for="post-feedback-text"><span class="bq-num">9</span>补充体会或建议 <span class="bq-inline-hint">（选填，可留空）</span></label>
+        <textarea id="post-feedback-text" class="bq-textarea" rows="3" maxlength="1000" placeholder="可简单写下本阶段读片收获、遇到的难点或对系统的建议…"></textarea>
+      </div>
+
+      <p class="feedback" id="post-feedback"></p>
+      <div class="baseline-actions">
+        <a href="/" class="btn">稍后填写，返回首页</a>
+        <button type="submit" class="btn btn-primary" id="post-submit-btn">提交问卷，立即解锁「病理小测」</button>
+      </div>
+    </form>
+  </main>
+
+  <script type="module" src="/static/js/teach_nav.js?v=20261127a"></script>
+  <script type="module" src="/static/js/teach_post_training.js?v=20261204b"></script>
+</body>
+</html>

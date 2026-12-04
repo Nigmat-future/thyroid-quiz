@@ -563,9 +563,9 @@ async function init() {
     }
   }
 
-  // 从注册资料预填姓名与院校，再叠加本机未提交草稿
-  state.fields.name = me.display_name || "";
-  state.fields.school = me.work_hospital || "";
+  // 从注册资料预填姓名与院校（跳过精简注册占位值），再叠加本机未提交草稿
+  state.fields.name = me.display_name && me.display_name !== me.username ? me.display_name : "";
+  state.fields.school = me.work_hospital && me.work_hospital !== "待基线表填写" ? me.work_hospital : "";
   const draft = loadDraft();
   if (draft) {
     if (draft.consent) Object.assign(state.consent, draft.consent);

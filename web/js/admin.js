@@ -277,15 +277,25 @@ function bindViewToggles() {
   });
 }
 
+function renderUserSurveyCell(user) {
+  if (user.role !== "doctor") return `<span class="history-subtext">-</span>`;
+  const baseChip = user.baseline_completed
+    ? `<span class="chip chip-success">基线已填</span>`
+    : `<span class="chip chip-muted">基线未填</span>`;
+  const postText = user.post_training_completed ? "500题后测：已填" : "500题后测：未填";
+  return `${baseChip}<span class="history-subtext">${postText}</span>`;
+}
+
 async function loadUsers() {
   const root = $("users-root");
   try {
     const list = await apiGet("/api/admin/users");
     usersById = new Map(list.map((u) => [u.id, u]));
     const researchView = adminViews.users === RESEARCH_VIEW;
+    const surveyTh = isTeachingSite ? "<th>基线表 / 后测</th>" : "";
     const tableHead = researchView
-      ? "<th>ID</th><th>用户</th><th>角色 / 状态</th><th>核心指标</th><th>诊断指标</th><th>提交数据</th><th></th>"
-      : "<th>ID</th><th>用户</th><th>角色 / 状态</th><th>完成度</th><th>关键表现</th><th>注册</th><th></th>";
+      ? `<th>ID</th><th>用户</th><th>角色 / 状态</th>${surveyTh}<th>核心指标</th><th>诊断指标</th><th>提交数据</th><th></th>`
+      : `<th>ID</th><th>用户</th><th>角色 / 状态</th>${surveyTh}<th>完成度</th><th>关键表现</th><th>注册</th><th></th>`;
     root.innerHTML = `
       <table class="history-table">
         <thead><tr>${tableHead}</tr></thead>
@@ -294,6 +304,7 @@ async function loadUsers() {
             <td>${user.id}</td>
             <td>${escapeHtml(user.username)}${user.display_name ? `<span class="history-subtext">${escapeHtml(user.display_name)}</span>` : ""}${user.work_hospital ? `<span class="history-subtext">${escapeHtml(user.work_hospital)}</span>` : ""}${user.physician_title ? `<span class="history-subtext">${escapeHtml(user.physician_title)}</span>` : ""}${user.career_stage ? `<span class="history-subtext">${escapeHtml(formatCareerLabel(user))}</span>` : ""}</td>
             <td><span class="chip">${ROLE_LABELS[user.role] || user.role}</span>${trialArmChip(user.trial_arm)}<span class="history-subtext">${user.is_active ? "启用" : "停用"}</span></td>
+            ${isTeachingSite ? `<td>${renderUserSurveyCell(user)}</td>` : ""}
             ${researchView
               ? `<td>${renderUserCoreMetrics(user)}</td><td>${renderUserDiagnosticMetrics(user)}</td><td>${renderUserProgress(user)}</td>`
               : `<td>${renderUserProgress(user)}</td><td>${renderMetricLines([["AUC", formatAuc(user.auc)], ["Accuracy", formatAgreement(user)]])}</td><td>${fmt(user.created_at)}</td>`}
