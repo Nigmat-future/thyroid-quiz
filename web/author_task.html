@@ -2,9 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>图像集管理 · ThyroPADA</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20260901a">
 </head>
 <body>
   <div class="page-backdrop"></div>
@@ -34,15 +34,45 @@
       </div>
     </section>
 
+    <section class="panel hidden" id="teach-ai-storage-panel">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">ThyroMentor 离线冻结存储</p>
+          <h2>题目 AI 建议与校准概率存储</h2>
+        </div>
+        <span class="chip chip-ai" id="ai-coverage-chip">检测中…</span>
+      </div>
+      <p class="brand-copy" id="ai-coverage-desc">
+        每道题目的五档校准概率与细胞学解析离线导入后存储于独立教学库；一旦有学员查看某题 AI 建议，该条记录自动防篡改锁定。
+      </p>
+      <div class="actions" style="margin-top:12px">
+        <input id="ai-json-file" type="file" accept=".json,application/json" hidden>
+        <button type="button" class="btn btn-primary" id="ai-import-file-btn">从 JSON 文件导入 AI 建议</button>
+        <button type="button" class="btn" id="ai-toggle-paste-btn">粘贴 JSON 导入</button>
+        <a class="btn" id="ai-export-json-link" href="#" download>导出已存储 AI 建议 JSON</a>
+        <button type="button" class="btn btn-quiet" id="ai-template-btn">下载 JSON 模板</button>
+      </div>
+      <div class="hidden" id="ai-paste-box" style="margin-top:14px">
+        <label class="field">
+          <span>粘贴 AiSuggestionImport JSON（支持按 question_id 或 image_sha256 精确匹配去重图像）</span>
+          <textarea id="ai-json-textarea" rows="6" placeholder='{"model_name":"ThyroMentor","source_kind":"classifier","prompt_version":"v1","items":[...]}'></textarea>
+        </label>
+        <div class="actions" style="margin-top:8px">
+          <button type="button" class="btn btn-primary" id="ai-paste-submit-btn">执行导入</button>
+        </div>
+      </div>
+      <p class="feedback" id="ai-import-feedback"></p>
+    </section>
+
     <section class="panel">
       <div class="panel-head">
         <div>
           <p class="eyebrow">上传</p>
-          <h2>批量上传超声图像</h2>
+          <h2 id="upload-heading">批量上传图像（自动 SHA-256 去重存储）</h2>
         </div>
       </div>
       <div class="upload-zone" id="drop-zone">
-        <p class="brand-copy">拖拽超声图像至此，或选择本地文件批量上传。</p>
+        <p class="brand-copy">拖拽图像至此，或选择本地文件批量上传（自动按内容哈希去重）。</p>
         <input id="file-input" type="file" accept="image/*" multiple hidden>
         <button type="button" class="btn" id="pick-btn">选择图像</button>
       </div>
@@ -57,14 +87,39 @@
     <section class="panel">
       <div class="panel-head">
         <div>
-          <p class="eyebrow">图像</p>
+          <p class="eyebrow">题库存储明细</p>
           <h2>已纳入 <span id="q-count">0</span> 张图像</h2>
         </div>
       </div>
+      <div class="question-storage-toolbar" id="question-toolbar">
+        <label class="field">
+          <span>批次筛选</span>
+          <select id="q-filter-batch"><option value="all">全部批次</option></select>
+        </label>
+        <label class="field">
+          <span>参考标准</span>
+          <select id="q-filter-gt"><option value="all">全部标准</option></select>
+        </label>
+        <label class="field hidden" id="q-filter-ai-wrap">
+          <span>AI 建议状态</span>
+          <select id="q-filter-ai">
+            <option value="all">全部</option>
+            <option value="has_ai">已存储 AI 建议</option>
+            <option value="no_ai">缺少 AI 建议</option>
+            <option value="locked">已被学员查看（锁定）</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>检索（题号 / 备注 / SHA-256）</span>
+          <input id="q-filter-query" type="search" placeholder="输入关键词或哈希前缀">
+        </label>
+      </div>
+      <div id="questions-pager-top" class="questions-pager"></div>
       <div id="questions-list" class="questions-grid"><p class="brand-copy">加载中…</p></div>
+      <div id="questions-pager-bottom" class="questions-pager"></div>
     </section>
   </main>
 
-  <script type="module" src="/static/js/author_task.js"></script>
+  <script type="module" src="/static/js/author_task.js?v=20261127a"></script>
 </body>
 </html>

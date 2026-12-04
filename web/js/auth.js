@@ -1,7 +1,8 @@
-// 登录页 + 注册页共用的脚本。靠 DOM 上的表单 id 区分行为。
+// 登录页 + 注册页 + 找回密码页共用的脚本。靠 DOM 上的表单 id 区分行为。
 import { apiPost } from "./api.js";
 import { bindCareerStageField, readCareerFields } from "./career.js";
 import { bindHospitalSuggest } from "./hospitals.js";
+import { applyTeachingSiteChrome } from "./site_brand.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,7 +17,30 @@ function disable(form, on) {
   const btn = $("submit-btn");
   if (btn) btn.disabled = on;
   Array.from(form.elements).forEach((el) => {
-    if (el !== btn) el.disabled = on;
+    if (el !== btn && !el.classList?.contains("pw-toggle")) el.disabled = on;
+  });
+}
+
+function enhancePasswordInputs() {
+  document.querySelectorAll('input[type="password"]').forEach((input) => {
+    if (input.parentElement?.classList.contains("pw-wrap")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "pw-wrap";
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "pw-toggle";
+    toggle.setAttribute("aria-label", "显示密码");
+    toggle.textContent = "显示";
+    toggle.addEventListener("click", () => {
+      const showing = input.type === "text";
+      input.type = showing ? "password" : "text";
+      toggle.textContent = showing ? "显示" : "隐藏";
+      toggle.setAttribute("aria-label", showing ? "显示密码" : "隐藏密码");
+      input.focus({ preventScroll: true });
+    });
+    wrap.appendChild(toggle);
   });
 }
 
@@ -165,6 +189,8 @@ function bindForgot() {
   });
 }
 
+applyTeachingSiteChrome({ page: "auth" });
+enhancePasswordInputs();
 bindLogin();
 bindRegister();
 bindForgot();

@@ -6,9 +6,10 @@ from datetime import datetime
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Answer, Attempt, Question, Task
+from app.models import MODE_AI_REVIEW, Answer, Attempt, Question, Task
 from app.schemas import AnswerInput, AnswerSnapshot, BulkAnswerItem
 
 MAX_QUESTION_SECONDS = 1800
@@ -23,11 +24,25 @@ def to_snapshot(answer: Answer) -> AnswerSnapshot:
         review_flag=bool(answer.review_flag),
         time_spent_seconds=answer.time_spent_seconds,
         updated_at=answer.updated_at,
+        pre_ai_answer_text=answer.pre_ai_answer_text,
+        ai_revealed=answer.ai_revealed_at is not None,
+        ai_final_confirmed=answer.ai_final_at is not None,
+        ai_disagree_reason=answer.ai_disagree_reason or "",
+        first_locked=answer.first_locked_at is not None,
     )
 
 
 def _capped_time(existing: int, incoming: int) -> int:
     return min(MAX_QUESTION_SECONDS, max(existing or 0, incoming or 0, 0))
+
+
+def _write_with_retry(db: Session, write):
+    """同一题的行被并发请求抢先建出来时（唯一约束冲突），回滚后按更新重做一次。"""
+    try:
+        return write()
+    except IntegrityError:
+        db.rollback()
+        return write()
 
 
 def _question_belongs(question: Question | None, attempt: Attempt) -> bool:
@@ -65,15 +80,24 @@ def apply_answer_payload(
             image_feedback=payload.image_feedback,
             review_flag=1 if payload.review_flag else 0,
             time_spent_seconds=time_spent,
+            ai_disagree_reason=payload.ai_disagree_reason or "",
             updated_at=now,
         )
         db.add(existing)
     else:
-        existing.answer_text = payload.answer_text
+        # 首答锁定后（教学站“确认本题”，或 AI 后复核看过 AI 建议），判读只能经
+        # “确认最终判读”接口改动。自动保存仍会带着 answer_text 过来，这里保留库里的值而不是报错。
+        answer_locked = existing.first_locked_at is not None or (
+            attempt.mode == MODE_AI_REVIEW and existing.ai_revealed_at is not None
+        )
+        if not answer_locked:
+            existing.answer_text = payload.answer_text
         existing.note = payload.note
         existing.image_feedback = payload.image_feedback
         existing.review_flag = 1 if payload.review_flag else 0
         existing.time_spent_seconds = time_spent
+        if payload.ai_disagree_reason is not None:
+            existing.ai_disagree_reason = payload.ai_disagree_reason
         existing.updated_at = now
     attempt.updated_at = now
     return existing
@@ -93,10 +117,15 @@ def upsert_one_answer(
     if task is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
     now = datetime.utcnow()
-    answer = apply_answer_payload(
-        db, attempt=attempt, question=question, payload=payload, task=task, now=now
-    )
-    db.commit()
+
+    def write() -> Answer:
+        answer = apply_answer_payload(
+            db, attempt=attempt, question=question, payload=payload, task=task, now=now
+        )
+        db.commit()
+        return answer
+
+    answer = _write_with_retry(db, write)
     db.refresh(answer)
     return answer
 
@@ -113,26 +142,31 @@ def upsert_many_answers(
     if task is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
     now = datetime.utcnow()
-    saved: list[Answer] = []
-    seen: set[int] = set()
-    for item in items:
-        if item.question_id in seen:
-            continue
-        seen.add(item.question_id)
-        question = db.get(Question, item.question_id)
-        if not _question_belongs(question, attempt):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "题目不存在")
-        saved.append(
-            apply_answer_payload(
-                db,
-                attempt=attempt,
-                question=question,
-                payload=item,
-                task=task,
-                now=now,
+
+    def write() -> list[Answer]:
+        saved: list[Answer] = []
+        seen: set[int] = set()
+        for item in items:
+            if item.question_id in seen:
+                continue
+            seen.add(item.question_id)
+            question = db.get(Question, item.question_id)
+            if not _question_belongs(question, attempt):
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "题目不存在")
+            saved.append(
+                apply_answer_payload(
+                    db,
+                    attempt=attempt,
+                    question=question,
+                    payload=item,
+                    task=task,
+                    now=now,
+                )
             )
-        )
-    db.commit()
+        db.commit()
+        return saved
+
+    saved = _write_with_retry(db, write)
     for answer in saved:
         db.refresh(answer)
     return saved

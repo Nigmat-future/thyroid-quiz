@@ -16,6 +16,7 @@ from app.routers.admin import admin_router
 from app.routers.attempts import attempts_router
 from app.routers.auth import auth_router, me_router
 from app.routers.tasks import questions_router, storage_router, tasks_router
+from app.routers.teach import teach_router
 
 WEB_ROOT: Path = PROJECT_ROOT / "web"
 HTML_CACHE_CONTROL: Final = (
@@ -63,7 +64,24 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["health"])
     async def health() -> JSONResponse:
-        return JSONResponse({"status": "ok", "version": "0.1.0", "env": settings.app_env})
+        return JSONResponse(
+            {
+                "status": "ok",
+                "version": "0.1.0",
+                "env": settings.app_env,
+                "site_profile": settings.site_profile,
+            }
+        )
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+            '<path fill="#1a1916" d="M5 6c5 0 9 4 9 10s-3 10-7 10c-3 0-4-4-4-9S3 6 5 6Z"/>'
+            '<path fill="#1a1916" d="M27 6c-5 0-9 4-9 10s3 10 7 10c3 0 4-4 4-9S29 6 27 6Z"/>'
+            '<path fill="#2545c7" d="M13 14h6v5h-6z"/></svg>'
+        )
+        return Response(content=svg, media_type="image/svg+xml")
 
     # 业务路由
     app.include_router(auth_router)
@@ -72,6 +90,7 @@ def create_app() -> FastAPI:
     app.include_router(questions_router)
     app.include_router(attempts_router)
     app.include_router(admin_router)
+    app.include_router(teach_router)  # AI 教学评估站；非 teaching 部署下整体 404
     app.include_router(storage_router)  # 鉴权图片下发
 
     # 静态前端资源 —— web/ 下 css / js / html
@@ -88,7 +107,18 @@ def create_app() -> FastAPI:
 
         return _serve
 
-    app.add_api_route("/", _page("index.html"), include_in_schema=False, methods=["GET"])
+    # 同一套代码两种部署：教学评估站的首页与作答页换成带 AI 面板的版本。
+    async def _home() -> FileResponse:
+        name = "teach_home.html" if settings.is_teaching_site else "index.html"
+        return FileResponse(WEB_ROOT / name, headers={"Cache-Control": HTML_CACHE_CONTROL})
+
+    app.add_api_route("/", _home, include_in_schema=False, methods=["GET"])
+    app.add_api_route(
+        "/teach/quiz/{attempt_id}",
+        _page("teach_quiz.html"),
+        include_in_schema=False,
+        methods=["GET"],
+    )
     app.add_api_route("/login", _page("login.html"), include_in_schema=False, methods=["GET"])
     app.add_api_route(
         "/register", _page("register.html"), include_in_schema=False, methods=["GET"]

@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from typing import Final
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
@@ -485,12 +485,38 @@ def delete_question(
 IMAGE_CACHE_CONTROL: Final = "private, max-age=31536000, immutable"
 
 
+def _etag_matches(header_value: str | None, etag: str) -> bool:
+    if not header_value:
+        return False
+    target_token = etag.strip('"')
+    for candidate in header_value.split(","):
+        token = candidate.strip()
+        if token == "*":
+            return True
+        if token.startswith("W/"):
+            token = token[2:].strip()
+        if token.strip('"') == target_token:
+            return True
+    return False
+
+
 @storage_router.get("/{image_path:path}")
-def serve_image(image_path: str, _: User = Depends(require_profile_complete)) -> FileResponse:
+def serve_image(
+    image_path: str,
+    request: Request,
+    _: User = Depends(require_profile_complete),
+) -> Response:
     """登录用户才能拉图。M2 起替换 StaticFiles 直挂的 /storage。"""
     target = resolve_image_path(image_path)
+    etag = f'"{target.stem}"'
+    headers = {
+        "Cache-Control": IMAGE_CACHE_CONTROL,
+        "ETag": etag,
+    }
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return FileResponse(
         target,
         media_type=media_type_of(target),
-        headers={"Cache-Control": IMAGE_CACHE_CONTROL},
+        headers=headers,
     )

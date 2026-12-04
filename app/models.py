@@ -35,6 +35,40 @@ ALL_CAREER_STAGES = (CAREER_GRADUATE, CAREER_PRACTITIONER, CAREER_OTHER)
 STATUS_IN_PROGRESS = "in_progress"
 STATUS_SUBMITTED = "submitted"
 
+# 作答模式（AI 教学评估站）；研究站只有 independent
+MODE_INDEPENDENT = "independent"  # 独立作答：全程不提供 AI 建议
+MODE_AI_ASSIST = "ai_assist"  # AI 辅助：作答时可同时参考 AI 建议
+MODE_AI_REVIEW = "ai_review"  # AI 后复核：先独立作答并锁定首答，再看 AI 建议后定稿
+ALL_ATTEMPT_MODES = (MODE_INDEPENDENT, MODE_AI_ASSIST, MODE_AI_REVIEW)
+
+# 四组随机对照（每组上限见 settings.trial_arm_capacity）。
+# 1,000 题 = 前 500 题训练（批次 1–5）+ 后 500 题测试（批次 6–10）；
+# AI 按整批分配：从第 1 批起连续 N 批全部带 AI，其余训练批与全部测试批独立作答。
+TRIAL_ARM_G1 = "g1_ai0"  # 第一组：全程无 AI
+TRIAL_ARM_G2 = "g2_ai100"  # 第二组：第 1 批（100 题）全部有 AI
+TRIAL_ARM_G3 = "g3_ai300"  # 第三组：第 1–3 批（300 题）全部有 AI
+TRIAL_ARM_G4 = "g4_ai500"  # 第四组：第 1–5 批（500 题）全部有 AI
+ALL_TRIAL_ARMS = (TRIAL_ARM_G1, TRIAL_ARM_G2, TRIAL_ARM_G3, TRIAL_ARM_G4)
+# 从第 1 批起，整批提供 AI 的批次数
+TRIAL_ARM_AI_BATCHES: dict[str, int] = {
+    TRIAL_ARM_G1: 0,
+    TRIAL_ARM_G2: 1,
+    TRIAL_ARM_G3: 3,
+    TRIAL_ARM_G4: 5,
+}
+TRIAL_ARM_LABELS: dict[str, str] = {
+    TRIAL_ARM_G1: "第一组 · 全程无 AI",
+    TRIAL_ARM_G2: "第二组 · 第 1 批有 AI",
+    TRIAL_ARM_G3: "第三组 · 第 1–3 批有 AI",
+    TRIAL_ARM_G4: "第四组 · 第 1–5 批有 AI",
+}
+
+# AI 建议来源：LLM 只给等级与文字依据；classifier 才允许带分类概率
+AI_SOURCE_LLM = "llm"
+AI_SOURCE_CLASSIFIER = "classifier"
+ALL_AI_SOURCES = (AI_SOURCE_LLM, AI_SOURCE_CLASSIFIER)
+ALL_AI_CONFIDENCE_LEVELS = ("", "high", "medium", "low")
+
 # 图像反馈（医生在判读页标记）
 IMAGE_FEEDBACK_UNCLEAR = "unclear"
 IMAGE_FEEDBACK_INCORRECT = "incorrect"
@@ -87,6 +121,7 @@ class User(Base):
     license_years: Mapped[int | None] = mapped_column(Integer, nullable=True)
     physician_title: Mapped[str | None] = mapped_column(String(64), nullable=True)
     role: Mapped[str] = mapped_column(String(16), nullable=False, default=ROLE_DOCTOR)
+    trial_arm: Mapped[str | None] = mapped_column(String(24), nullable=True)
     is_active: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False
@@ -196,6 +231,12 @@ class Attempt(Base):
         String(16), nullable=False, default=STATUS_IN_PROGRESS
     )
     batch_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=MODE_INDEPENDENT, server_default=MODE_INDEPENDENT
+    )
+    ai_question_ids_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 教学站：本次作答的题目顺序（question_id 列表）。同批题目相同，每人顺序不同。
+    question_order_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     score: Mapped[float | None] = mapped_column(Float, nullable=True)
     total: Mapped[int | None] = mapped_column(Integer, nullable=True)
     correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -217,6 +258,30 @@ class Attempt(Base):
         back_populates="attempt",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def ai_question_ids(self) -> set[int] | None:
+        if self.ai_question_ids_json is None:
+            return None
+        try:
+            raw = json.loads(self.ai_question_ids_json)
+        except (TypeError, ValueError):
+            return set()
+        if not isinstance(raw, list):
+            return set()
+        return {int(qid) for qid in raw}
+
+    @property
+    def question_order(self) -> list[int] | None:
+        if not self.question_order_json:
+            return None
+        try:
+            raw = json.loads(self.question_order_json)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(raw, list):
+            return None
+        return [int(qid) for qid in raw]
 
 
 class AttemptSubmitEvent(Base):
@@ -270,9 +335,67 @@ class Answer(Base):
     review_flag: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     time_spent_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # AI 教学评估：查看 AI 建议那一刻的首答快照、查看时间、与 AI 不一致时的理由
+    pre_ai_answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_revealed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # AI 后复核：看完 AI 建议后明确给出最终判读（维持或修改）的时间；之后不可再改
+    ai_final_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 教学站：首答提交（锁定）的时间；之后自动保存不能再改 answer_text。
+    # 有 AI 的题在“锁定首答、查看 AI”时写入，无 AI 的题在“确认本题”时写入。
+    first_locked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ai_disagree_reason: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False
     )
 
     attempt: Mapped[Attempt] = relationship("Attempt", back_populates="answers")
     question: Mapped[Question] = relationship("Question", foreign_keys=[question_id])
+
+
+class AiSuggestion(Base):
+    """单题的 AI 建议。离线预先生成并冻结，所有判读者看到同一份内容。"""
+
+    __tablename__ = "ai_suggestions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("questions.id"), nullable=False, unique=True, index=True
+    )
+    suggested_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    confidence_level: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    probabilities_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    features_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    rationale: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_kind: Mapped[str] = mapped_column(String(16), nullable=False, default=AI_SOURCE_LLM)
+    model_name: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    prompt_version: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+
+    question: Mapped[Question] = relationship("Question", foreign_keys=[question_id])
+
+    @property
+    def features(self) -> list[str]:
+        try:
+            value = json.loads(self.features_json or "[]")
+        except (ValueError, TypeError):
+            return []
+        return [str(x) for x in value] if isinstance(value, list) else []
+
+    @property
+    def probabilities(self) -> dict[str, float] | None:
+        if not self.probabilities_json:
+            return None
+        try:
+            value = json.loads(self.probabilities_json)
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(value, dict):
+            return None
+        return {str(k): float(v) for k, v in value.items()}

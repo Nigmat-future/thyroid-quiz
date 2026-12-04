@@ -106,6 +106,7 @@ class UserPublic(BaseModel):
     license_years: int | None
     profile_complete: bool
     role: str
+    trial_arm: str | None = None
     is_active: int
     created_at: datetime
 
@@ -154,6 +155,7 @@ class AdminUserSummary(UserPublic):
 
 class UserAdminUpdate(BaseModel):
     role: str | None = None
+    trial_arm: str | None = None
     is_active: int | None = None
     new_password: str | None = Field(default=None, min_length=6, max_length=128)
     display_name: str | None = Field(default=None, max_length=128)
@@ -256,6 +258,7 @@ class QuestionPublic(BaseModel):
     batch_index: int = 0
     batch_position: int = 0
     note: str | None = None
+    ai_available: bool = False
 
 
 class QuestionAdminPublic(BaseModel):
@@ -288,6 +291,8 @@ class AnswerInput(BaseModel):
     image_feedback: str = Field(default="", max_length=16)
     review_flag: bool = False
     time_spent_seconds: int = Field(default=0, ge=0)
+    # None = 不改动（研究站与旧版前端不会带这个字段）
+    ai_disagree_reason: str | None = Field(default=None, max_length=1000)
 
     @field_validator("image_feedback")
     @classmethod
@@ -319,6 +324,12 @@ class AnswerSnapshot(BaseModel):
     review_flag: bool = False
     time_spent_seconds: int = 0
     updated_at: datetime
+    pre_ai_answer_text: str | None = None
+    ai_revealed: bool = False
+    ai_final_confirmed: bool = False
+    ai_disagree_reason: str = ""
+    # 教学站：首答已提交锁定，不能再改
+    first_locked: bool = False
 
 
 class BulkAnswersResult(BaseModel):
@@ -333,12 +344,17 @@ class AttemptInProgress(BaseModel):
     task_name: str
     answer_options: list[str]
     status: str
+    mode: str = "independent"
     batch_index: int = 0
     batch_total: int = 1
     started_at: datetime
     updated_at: datetime
     questions: list[QuestionPublic]
     answers: list[AnswerSnapshot]
+    # 教学站：每题首答需“确认”后锁定（研究站保持可改直到提交）
+    lock_first_answer: bool = False
+    # 教学站：training / test；研究站为空
+    phase: str = ""
 
 
 class AttemptResultRow(BaseModel):
@@ -352,6 +368,10 @@ class AttemptResultRow(BaseModel):
     image_feedback: str = ""
     review_flag: bool = False
     time_spent_seconds: int = 0
+    pre_ai_answer_text: str | None = None
+    ai_suggested_label: str | None = None
+    ai_final_confirmed: bool = False
+    ai_disagree_reason: str = ""
 
 
 class AttemptResult(BaseModel):
@@ -361,6 +381,7 @@ class AttemptResult(BaseModel):
     task_code: str
     task_name: str
     status: str
+    mode: str = "independent"
     batch_index: int = 0
     total: int
     answered: int
@@ -375,6 +396,7 @@ class AttemptHistoryItem(BaseModel):
     task_code: str
     task_name: str
     status: str
+    mode: str = "independent"
     batch_index: int = 0
     batch_total: int = 1
     answered: int

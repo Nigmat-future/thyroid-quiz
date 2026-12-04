@@ -49,6 +49,7 @@ output/, artifacts/  科研输出、最终图表和视觉验收产物
 - 总体图谱：`docs/PROJECT-MAP.md`
 - 文件治理：`docs/FILE-GOVERNANCE.md`
 - 图/Excel/脚本清单：`docs/FIGURE-CATALOG.md`
+- AI 教学评估站（`SITE_PROFILE=teaching`，独立数据库）：`docs/TEACHING-SITE.md`
 
 ## 项目约定
 

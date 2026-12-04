@@ -475,3 +475,27 @@ def test_delete_task_with_attempts_cleans_up(client: TestClient) -> None:
         assert db.scalar(select(func.count(Attempt.id))) == 0
         assert db.scalar(select(func.count(Answer.id))) == 0
         assert db.scalar(select(func.count(Question.id))) == 0
+
+
+def test_serve_image_returns_etag_and_304(client: TestClient) -> None:
+    _make_user(client, "auth_etag", ROLE_AUTHOR)
+    _login(client, "auth_etag")
+    _create_task(client, code="etag_task", is_published=True)
+    r = client.post(
+        "/api/tasks/etag_task/questions/upload",
+        data={"ground_truths": json.dumps(["良性"])},
+        files=[("files", ("a.png", _png_bytes(99), "image/png"))],
+    )
+    assert r.status_code == 201, r.text
+    image_url = r.json()[0]["image_url"]
+
+    first = client.get(image_url)
+    assert first.status_code == 200
+    etag = first.headers.get("etag")
+    assert etag
+    assert "private" in first.headers.get("cache-control", "")
+
+    cached = client.get(image_url, headers={"If-None-Match": etag})
+    assert cached.status_code == 304
+    assert cached.headers.get("etag") == etag
+    assert "private" in cached.headers.get("cache-control", "")

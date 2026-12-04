@@ -1,0 +1,121 @@
+# AI 教学评估站
+
+与判读研究站共用一套代码，靠 `SITE_PROFILE=teaching` 切换。教学站必须配独立的
+`DATABASE_URL` 与 `STORAGE_DIR`：研究站的统计与导出默认所有 attempt 都是独立作答，
+两边数据不能混在一个库里。非 teaching 部署下 `/api/teach/*` 整体返回 404。
+
+## 部署
+
+```powershell
+$env:SITE_PROFILE = "teaching"
+$env:DATABASE_URL = "sqlite:///./data/teach.db"
+$env:STORAGE_DIR = "./storage_teach"
+uv run alembic upgrade head
+uv run uvicorn app.main:app --port 8001
+```
+
+任务、题目、用户、登录沿用原有后台（`/author`、`/admin`）。
+
+## 研究设计（2026-11-28 起）
+
+- **题库 v2**：Web-2000 全部恶性图（470 张唯一图，来自 472 道题）+ 从 W1000 的 652 张良性图中
+  按医师正确率三分位分层随机抽 530 张，共 1,000 张、恶良约 1:1。`scripts/build_teach_bank_v2.py`
+  生成 `output/teach_bank_v2/manifest_v2.csv`，`scripts/seed_teach_bank_v2.py --replace-all` 导入（会清空教学库的任务与作答，保留账号）。
+- **批次**：10 批 × 100 题，按“良恶性 × 难度”6 格连续蛇形分配，每批 47 道恶性、各批医师基准正确率 66.0%–66.2%。
+  第 1–5 批 = 训练（`settings.teach_training_batches`），第 6–10 批 = 测试。学员必须按顺序完成，上一批提交后下一批才解锁。
+- **四组**（`app/models.py` 的 `TRIAL_ARM_*` / `TRIAL_ARM_AI_BATCHES`）：AI 按整批分配。第一组全程无 AI；
+  第二组第 1 批（100 题）全部有 AI；第三组第 1–3 批（300 题）；第四组第 1–5 批（500 题）。其余训练批和测试批 6–10 都独立作答。
+  （`select_ai_question_ids` 的分层抽题仍保留，供批内按比例分配时使用，目前不会触发。）
+- **入组**：学员注册时（或首次进入时）在仍有名额的组之间随机分配，每组上限 `settings.trial_arm_capacity`（默认 250）；
+  只统计学员角色。四组都满后新学员不能开始作答。管理员可在后台手动改组。
+- **题序**：同一批题目人人相同，顺序按 用户×批次 种子打乱，写入 `attempts.question_order_json`；学员接口只给本人题序位置，
+  不给全局题号和来源备注（来源路径会泄露良恶性）。导出里的 `display_position` 是该学员看到的位置。
+- **首答锁定**：每题选好后点底部主按钮（或 Enter）提交，`answers.first_locked_at` 写入后自动保存不能再改判读。
+  无 AI 的题走 `POST .../questions/{qid}/lock`；有 AI 的题“提交首答 · 查看 AI”即锁定，再在同一排五档选项中选终答并确认。
+  交卷前每题都必须已锁定（有 AI 的题还要已确认终答）。
+- **AI 解释文字**：标签与五档概率来自校准模型，文字原为 LLM 原话，356 条与标签矛盾。138 条按每图 16 项描述改写
+  （`output/teach_bank_v2/ai_text_audit/`，prompt_version 后缀 `+textfix20261128`）；其余 218 条由 antigravity
+  智能体（gemini-4-hydrogen，8 个子智能体）看原图重写（`output/teach_bank_v2/hydrogen_reaudit/`，后缀再加 `+gemini_reaudit20261128`），
+  其中 163 条图像形态与标签相矛盾，需人工复核。`seed_teach_bank_v2.py --update-text-in-place` 可在不清空作答的情况下重写文字。
+
+## 作答模式
+
+模式由服务端按分组与批次决定（训练批次按组为 `ai_review` 或 `independent`，测试批次一律 `independent`），
+写在 `attempts.mode`，批次内不能切换。`ai_assist` 仍保留在代码里，但教学站不再分配。
+
+| 模式 | AI 建议何时可见 | 额外记录 |
+|---|---|---|
+| `independent` 独立作答 | 始终不可见 | 无 |
+| `ai_assist` AI 辅助 | 打开题目即显示 | 首次查看时间 |
+| `ai_review` AI 后复核 | 保存首答之后，由判读者点开 | 首答快照、查看时间、最终判读及确认时间 |
+
+放行由服务端判定（`POST /api/teach/attempts/{id}/questions/{qid}/ai`），前端拿不到未放行的建议。
+
+### AI 后复核的两次作答
+
+1. 学生先独立判读。点“锁定判读并查看 AI 建议”后，这次判读写入 `answers.pre_ai_answer_text`，此后普通保存不能再改判读。
+2. 显示 AI 的建议与解析，学生必须再选一次：维持首答，或改成别的等级（`POST .../questions/{qid}/final`）。
+   结果写入 `answers.answer_text`，确认时间写入 `answers.ai_final_at`，每题只能确认一次。
+3. 所有题都确认最终判读后才能提交，服务端同样会校验。
+
+首答、AI 建议、终答三者都有了，就能判断每道题上 AI 的影响，导出里的 `ai_effect` 列即是：
+`wrong_to_right`（带对）、`right_to_wrong`（带错）、`stayed_right`、`stayed_wrong`。
+是否跟了 AI 看 `final_agrees_with_ai`，是否改判看 `changed_after_ai`。
+
+## 导入 AI 建议
+
+AI 建议离线生成后一次性导入，所有判读者看到同一份内容。某题的建议一旦被任何人查看过就不再允许覆盖（返回在 `locked` 里）。
+
+`PUT /api/teach/tasks/{code}/ai-suggestions`（author / admin）：
+
+```json
+{
+  "model_name": "模型名称与版本",
+  "source_kind": "llm",
+  "prompt_version": "v1",
+  "items": [
+    {
+      "image_sha256": "题目图片的 sha256（或用 question_id）",
+      "suggested_label": "倾向不是癌",
+      "confidence_level": "medium",
+      "features": ["细胞排列较疏松", "未见明显核沟"],
+      "rationale": "一两句说明。"
+    }
+  ]
+}
+```
+
+- `suggested_label` 必须是任务的判读选项之一。
+- `confidence_level` 取 `high` / `medium` / `low` 或留空，界面标注为“模型自述把握”，不当作概率。
+- `probabilities`（各选项概率）只有 `source_kind` 为 `classifier` 时才接受；大语言模型自报的百分比会被拒绝。
+- 一个批次全部题目都有建议后，该批次才能以 AI 模式开始。
+
+## 导出
+
+`GET /api/teach/export.csv`（admin）：每行一条作答，含 `mode`、`pre_ai_answer`、`final_answer`、
+`ai_label`、`ai_revealed_at`、`ai_final_at`、`changed_after_ai`、`final_agrees_with_ai`、
+`pre_ai_correct`、`final_correct`、`ai_correct`、`ai_effect`、`ai_disagree_reason`、`ground_truth`。
+对错判定沿用提交计分的规则（FNA 任务按良恶性方向判对）。
+
+## 代码位置
+
+| 内容 | 位置 |
+|---|---|
+| 接口 | `app/routers/teach.py`, `app/schemas_teach.py` |
+| 数据结构 | `app/models.py`（`Attempt.mode`、`Answer.pre_ai_*`、`AiSuggestion`），迁移 `0009` |
+| 页面 | `web/teach_home.html`, `web/teach_quiz.html`, `web/teach.css` |
+| 脚本 | `web/js/teach_home.js`, `web/js/ai_panel.js`, `web/js/teach_sheet.js`（单列布局的题目抽屉）；作答逻辑复用 `web/js/quiz.js` |
+| 测试 | `tests/test_teach.py` |
+
+## 单列布局（手机、窄屏）
+
+宽度不超过 1000px 时作答页换成单列，交互也跟着变，不只是重排：
+
+- 底部固定一条操作条，中间的主按钮始终是“下一步”（`#flow-btn`，文字与动作由 `quiz.js` 的 `syncFlow()`
+  和 `ai_panel.js` 的 `pendingStep()` 决定），上方一行说明当前是第几步。
+- AI 栏里的“锁定”“确认”按钮在单列下不显示，由主按钮承担，同一件事只有一个入口。
+- 进度、题号、立即保存、提交收进底部抽屉，从标题条的“题目 n / m”打开。
+- AI 辅助模式把 AI 的结论放在选项正上方（`#ai-inline`），不用先滚到下面看完再滚回来。
+- 教学站（`lock_first_answer`）：电脑端主按钮同样显示在底部操作条；终答在主选项区选（选项上标出“首答”“AI”），
+  AI 栏只展示建议和首答/AI/终答对照，不再需要在栏内往下滑。宽度 ≤1180px 时 AI 卡片放在选项正上方。
+  “不采纳 AI 的理由”输入框已去掉（接口仍接受旧数据）。

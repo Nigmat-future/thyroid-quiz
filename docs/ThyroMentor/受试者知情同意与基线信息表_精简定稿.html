@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>受试者知情同意书与基线信息表 · ThyroMentor</title>
+<style>
+  @page { size: A4; margin: 11mm 12mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Source Han Sans SC", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", -apple-system, sans-serif;
+    font-size: 9.6pt;
+    line-height: 1.54;
+    color: #1c2228;
+    background: #eceef1;
+    margin: 0;
+    padding: 20px 12px 36px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page {
+    width: 210mm;
+    min-height: 297mm;
+    margin: 0 auto 18px;
+    background: #fff;
+    padding: 11mm 12mm 10mm;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.09);
+    display: flex;
+    flex-direction: column;
+  }
+  .page-body { flex: 1; }
+
+  .head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 2px solid #1d4b5e;
+    padding-bottom: 6px;
+    margin-bottom: 9px;
+  }
+  .head h1 {
+    font-size: 14.2pt;
+    margin: 0 0 2px;
+    font-weight: 700;
+    color: #132c37;
+    letter-spacing: 0.02em;
+  }
+  .head .sub {
+    font-size: 8.7pt;
+    color: #53606e;
+    margin: 0;
+  }
+  .id-box {
+    flex-shrink: 0;
+    font-size: 8.5pt;
+    color: #364552;
+    background: #f4f7f9;
+    border: 1px solid #cdd8df;
+    padding: 4px 9px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  .id-box .fill { min-width: 72px; }
+
+  /* 第 1 页：知情同意正文 */
+  .consent-intro {
+    background: #f7fafb;
+    border-left: 3px solid #1d4b5e;
+    padding: 8px 12px;
+    font-size: 9.2pt;
+    color: #27333d;
+    margin-bottom: 10px;
+  }
+  .clause-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .clause-list li {
+    margin: 0 0 8px;
+    font-size: 9.3pt;
+    line-height: 1.65;
+    color: #253039;
+    text-align: justify;
+  }
+  .clause-list .kv {
+    font-weight: 700;
+    color: #1d4b5e;
+  }
+
+  .meta-box {
+    margin: 12px 0;
+    padding: 9px 12px;
+    border: 1px solid #d2dbe1;
+    background: #fafcfd;
+    font-size: 8.9pt;
+    line-height: 1.85;
+    color: #2d3943;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 16px;
+  }
+
+  .confirm-box {
+    margin-top: 12px;
+    border: 1.2px solid #b8c9d4;
+    background: #fbfdfe;
+    padding: 11px 14px;
+  }
+  .confirm-title {
+    font-size: 9.6pt;
+    font-weight: 700;
+    color: #1d4b5e;
+    margin: 0 0 7px;
+  }
+  .check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-bottom: 12px;
+    font-size: 9.2pt;
+  }
+  .sign-grid {
+    border-top: 1px dashed #c2d0da;
+    padding-top: 11px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 13px 16px;
+    font-size: 9.1pt;
+    color: #253039;
+  }
+  .sign-grid .full { grid-column: 1 / -1; }
+  .sign-note {
+    margin-top: 9px;
+    font-size: 8pt;
+    color: #677582;
+  }
+
+  /* 第 2 页：脱敏基线表（严格一页 A4） */
+  .page-baseline {
+    line-height: 1.42;
+  }
+  .page-baseline .head {
+    padding-bottom: 5px;
+    margin-bottom: 7px;
+  }
+  .rule {
+    font-size: 8.3pt;
+    color: #465461;
+    background: #f5f8fa;
+    border-left: 2.5px solid #8ea6b5;
+    padding: 4px 9px;
+    margin-bottom: 6px;
+  }
+  .sec {
+    font-size: 9.2pt;
+    font-weight: 700;
+    color: #1d4b5e;
+    margin: 8px 0 2px;
+    padding-left: 7px;
+    border-left: 3px solid #1d4b5e;
+    page-break-after: avoid;
+  }
+  .q {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 3.5px 0;
+    border-bottom: 1px dotted #e4eaef;
+    page-break-inside: avoid;
+  }
+  .q:last-child { border-bottom: none; }
+  .num {
+    flex: 0 0 18px;
+    font-size: 8.3pt;
+    color: #1d4b5e;
+    font-weight: 700;
+    padding-top: 1px;
+  }
+  .body { flex: 1; min-width: 0; }
+  .q-inline .body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+  }
+  .label {
+    font-size: 9pt;
+    font-weight: 600;
+    color: #1c2228;
+    margin-right: 4px;
+  }
+  .opts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    margin-top: 1px;
+  }
+  .q-inline .opts {
+    margin-top: 0;
+  }
+  .opt {
+    font-size: 8.7pt;
+    white-space: nowrap;
+  }
+  .box {
+    color: #4b5a68;
+    margin-right: 2px;
+  }
+  .hint {
+    font-size: 7.9pt;
+    color: #6d7a87;
+  }
+  .fill {
+    display: inline-block;
+    border-bottom: 1px solid #8c9aa7;
+    min-width: 52px;
+    height: 11px;
+    margin: 0 3px;
+    vertical-align: -2px;
+  }
+  .fill.s { min-width: 30px; }
+  .fill.m { min-width: 82px; }
+  .fill.l { min-width: 116px; }
+  .fill.xl { min-width: 162px; }
+  .unit {
+    font-size: 8.4pt;
+    color: #53606e;
+  }
+
+  table.mx {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.5pt;
+    margin: 3px 0 0;
+  }
+  table.mx th, table.mx td {
+    border: 1px solid #cfd9e0;
+    padding: 3.5px 5px;
+  }
+  table.mx thead th {
+    background: #eef3f6;
+    font-size: 7.6pt;
+    font-weight: 600;
+    text-align: center;
+    color: #253039;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+  table.mx thead th.ic {
+    text-align: left;
+    width: 53%;
+    white-space: normal;
+  }
+  table.mx td.c {
+    text-align: center;
+    color: #53606e;
+    width: 9.4%;
+  }
+  table.mx tbody tr:nth-child(even) td {
+    background: #fafcfd;
+  }
+
+  .scale-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    font-size: 8.7pt;
+  }
+
+  .foot {
+    margin-top: 8px;
+    padding-top: 5px;
+    border-top: 1px solid #d5dfe6;
+    font-size: 7.8pt;
+    color: #7d8a96;
+    display: flex;
+    justify-content: space-between;
+  }
+  .pb { page-break-before: always; }
+
+  @media print {
+    body { background: #fff; padding: 0; }
+    .page {
+      width: auto;
+      min-height: 273mm;
+      margin: 0;
+      padding: 0;
+      box-shadow: none;
+    }
+    .pb { page-break-before: always; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= 第 1 页：知情同意书（单独留档） ================= -->
+<div class="page">
+  <div class="page-body">
+    <div class="head">
+      <div>
+        <h1>受试者知情同意书</h1>
+        <p class="sub">人工智能辅助甲状腺细针穿刺（FNA）细胞学图像判读教学研究</p>
+      </div>
+      <div class="id-box">受试者编号：<span class="fill"></span></div>
+    </div>
+
+    <div class="consent-intro">
+      您好！诚邀您参加一项面向医学生与青年医师的甲状腺细胞学图像判读教学研究。在决定是否参加之前，请您仔细阅读以下说明；如有任何疑问，请随时向现场研究人员咨询。
+    </div>
+
+    <ul class="clause-list">
+      <li><span class="kv">1. 研究目的：</span>本研究旨在评估不同形式或比例的人工智能（AI）辅助提示，对医学学习者在甲状腺细针穿刺（FNA）细胞学涂片图像判读准确度、决策行为及长期学习留存效果的影响。</li>
+      <li><span class="kv">2. 参与流程与时间安排：</span>签署本同意书并填写第 2 页简短基线信息表（约 2–3 分钟）后，您将登录线上教学评估平台完成：① 实验前基础测验；② 分批次的甲状腺 FNA 细胞学涂片判读训练（共 1,000 例图像，分为 10 批 × 每批 100 例，支持按研究进度安排分多次完成并自动保存）；③ 训练结束后的独立后测及间隔数周后的独立留存测验。</li>
+      <li><span class="kv">3. 随机分组说明：</span>本研究采用随机分组。所有参与者均使用同一平台完成相同数量的图像判读任务，不同组别在训练阶段获得的 AI 辅助提示比例有所不同；分组由系统在入组后统一分配。</li>
+      <li><span class="kv">4. 潜在风险与获益：</span>本研究仅涉及脱敏历史医学涂片图像的线上阅片与学习评估，不涉及任何临床诊疗干预或身体侵入操作，无医学安全风险；持续阅片可能产生轻度视觉疲劳，您可按批次自由安排休息。参与本研究有助于系统接触多中心甲状腺细胞学典型涂片，并按招募方案发放相应参与补助或证明。您的作答成绩不计入任何学校课程考核或绩点评价。</li>
+      <li><span class="kv">5. 隐私保护与数据脱敏：</span>您的姓名与联系方式仅保留在本签署页，且<b>仅用于与线上作答账号关联匹配及后续测验通知</b>。第 2 页基线信息与线上所有判读记录均统一采用「受试者编号」脱敏保存，研究者严格保密；研究成果仅以群体统计形式发表，绝不公开任何个人身份或单人判读成绩。</li>
+      <li><span class="kv">6. 自愿原则与退出权利：</span>参加本研究完全自愿。您可以在研究的任意阶段随时退出，无需说明理由，亦不会对您的学业评价或任何个人权益产生不利影响；如您要求撤回尚未匿名化汇总的数据，研究团队将配合删除。</li>
+    </ul>
+
+    <div class="meta-box">
+      <div><b>研究单位：</b><span class="fill l"></span></div>
+      <div><b>课题负责人：</b><span class="fill m"></span></div>
+      <div><b>联系人及电话/微信：</b><span class="fill l"></span></div>
+      <div><b>伦理审查编号：</b><span class="fill m"></span></div>
+    </div>
+
+    <div class="confirm-box">
+      <div class="confirm-title">受试者知情确认与签署</div>
+      <div class="check-list">
+        <span><span class="box">□</span>我已阅读并充分理解上述研究目的、任务安排、隐私保护措施及随时退出的权利。</span>
+        <span><span class="box">□</span>我理解本研究采用随机分组，参与与否及判读表现均不影响我的课程考核与学业评价。</span>
+        <span><span class="box">□</span>我自愿参加本研究，并承诺在填表及图像判读过程中独立完成，不查阅资料、不与他人讨论。</span>
+      </div>
+      <div class="sign-grid">
+        <div>受试者姓名：<span class="fill m"></span></div>
+        <div>手机号 / 微信：<span class="fill l"></span></div>
+        <div class="full">线上平台用户名（注册后填写或由研究者补填）：<span class="fill xl"></span></div>
+        <div>受试者签名：<span class="fill m"></span></div>
+        <div>签署日期：202<span class="fill s" style="min-width:16px;"></span>年<span class="fill s" style="min-width:22px;"></span>月<span class="fill s" style="min-width:22px;"></span>日</div>
+        <div>研究者签名：<span class="fill m"></span></div>
+        <div>签署日期：202<span class="fill s" style="min-width:16px;"></span>年<span class="fill s" style="min-width:22px;"></span>月<span class="fill s" style="min-width:22px;"></span>日</div>
+      </div>
+      <div class="sign-note">注：本页由研究团队独立密封保存，与第 2 页脱敏基线信息表分离建档。</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>ThyroMentor 研究留档 · 知情同意页</span>
+    <span>第 1 页 / 共 2 页</span>
+  </div>
+</div>
+
+<!-- ================= 第 2 页：基线信息表（纯脱敏，不记姓名） ================= -->
+<div class="page page-baseline pb">
+  <div class="page-body">
+    <div class="head">
+      <div>
+        <h1>受试者基线信息表</h1>
+        <p class="sub">实验前填写（预计 2–3 分钟，请按真实情况独立作答）</p>
+      </div>
+      <div class="id-box">受试者编号：<span class="fill"></span></div>
+    </div>
+
+    <div class="rule">
+      <b>填答说明：</b>本页不记录姓名与联系方式，仅凭右上角编号脱敏建档。除标注「可多选」的题目外均为单选；如不了解请选择「不清楚」，尽量不要留空。
+    </div>
+
+    <!-- 一 -->
+    <div class="sec">一、基本背景</div>
+
+    <div class="q q-inline">
+      <div class="num">1</div>
+      <div class="body">
+        <span class="label">性别与年龄：</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>男</span>
+          <span class="opt"><span class="box">□</span>女</span>
+          <span class="opt" style="margin-left:14px;">年龄 <span class="fill s"></span><span class="unit">周岁</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q">
+      <div class="num">2</div>
+      <div class="body">
+        <span class="label">当前学习 / 培养阶段</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>大一</span>
+          <span class="opt"><span class="box">□</span>大二</span>
+          <span class="opt"><span class="box">□</span>大三</span>
+          <span class="opt"><span class="box">□</span>大四</span>
+          <span class="opt"><span class="box">□</span>大五</span>
+          <span class="opt"><span class="box">□</span>硕士研究生</span>
+          <span class="opt"><span class="box">□</span>博士研究生</span>
+          <span class="opt"><span class="box">□</span>规培 / 住院医师</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q">
+      <div class="num">3</div>
+      <div class="body">
+        <span class="label">专业方向</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>临床医学</span>
+          <span class="opt"><span class="box">□</span>医学影像</span>
+          <span class="opt"><span class="box">□</span>病理/基础医学</span>
+          <span class="opt"><span class="box">□</span>医学检验</span>
+          <span class="opt"><span class="box">□</span>口腔医学</span>
+          <span class="opt"><span class="box">□</span>预防/护理/药学</span>
+          <span class="opt"><span class="box">□</span>其他 <span class="fill s"></span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q q-inline">
+      <div class="num">4</div>
+      <div class="body">
+        <span class="label">专业内大致学业排名：</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>前 25%</span>
+          <span class="opt"><span class="box">□</span>中等（25%–75%）</span>
+          <span class="opt"><span class="box">□</span>后 25%</span>
+          <span class="opt"><span class="box">□</span>暂无排名 / 不清楚</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 二 -->
+    <div class="sec">二、先验课程与阅片经验</div>
+
+    <div class="q q-inline">
+      <div class="num">5</div>
+      <div class="body">
+        <span class="label">病理学修读状态：</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>未修读</span>
+          <span class="opt"><span class="box">□</span>正在修读</span>
+          <span class="opt"><span class="box">□</span>已修完</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q q-inline">
+      <div class="num">6</div>
+      <div class="body">
+        <span class="label">甲状腺 / 内分泌相关内容学习情况：</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>未接触</span>
+          <span class="opt"><span class="box">□</span>学过部分章节</span>
+          <span class="opt"><span class="box">□</span>系统学过</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q q-inline">
+      <div class="num">7</div>
+      <div class="body">
+        <span class="label">病理 / 细胞学切片接触经验：</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>从未看过</span>
+          <span class="opt"><span class="box">□</span>仅实验课或教材看过</span>
+          <span class="opt"><span class="box">□</span>独立阅片或临床跟诊看过</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q q-inline">
+      <div class="num">8</div>
+      <div class="body">
+        <span class="label">甲状腺 FNA 细胞学图像阅片量：</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>0 张</span>
+          <span class="opt"><span class="box">□</span>1–9 张</span>
+          <span class="opt"><span class="box">□</span>10–49 张</span>
+          <span class="opt"><span class="box">□</span>≥50 张</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 三 -->
+    <div class="sec">三、视觉条件与当前状态</div>
+
+    <div class="q q-inline">
+      <div class="num">9</div>
+      <div class="body">
+        <span class="label">矫正视力（含戴镜后）看屏幕是否清晰：</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>清晰正常</span>
+          <span class="opt"><span class="box">□</span>视物模糊或明显眼部不适</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q q-inline">
+      <div class="num">10</div>
+      <div class="body">
+        <span class="label">色觉情况<span class="hint">（以体检为准）</span>：</span>
+        <div class="opts">
+          <span class="opt"><span class="box">□</span>正常</span>
+          <span class="opt"><span class="box">□</span>色弱</span>
+          <span class="opt"><span class="box">□</span>色盲</span>
+          <span class="opt"><span class="box">□</span>未查过 / 不清楚</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q q-inline">
+      <div class="num">11</div>
+      <div class="body">
+        <span class="label">此刻精神与疲劳状态自评：</span>
+        <div class="scale-inline">
+          <span class="hint">非常清醒</span>
+          <span>○ 1</span><span>○ 2</span><span>○ 3</span><span>○ 4</span><span>○ 5</span>
+          <span class="hint">非常疲惫</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 四 -->
+    <div class="sec">四、AI 使用经验与态度</div>
+
+    <div class="q">
+      <div class="num">12</div>
+      <div class="body">
+        <span class="label">日常 AI 工具使用情况</span><span class="hint">（如 ChatGPT、DeepSeek、豆包、Kimi 等）</span>
+        <div class="opts">
+          <span class="opt">使用频率：</span>
+          <span class="opt"><span class="box">□</span>从未使用</span>
+          <span class="opt"><span class="box">□</span>每月数次</span>
+          <span class="opt"><span class="box">□</span>每周 1–2 次</span>
+          <span class="opt"><span class="box">□</span>每周 3 次及以上</span>
+        </div>
+        <div class="opts">
+          <span class="opt">是否用过医学影像 / 病理 AI 辅助系统：</span>
+          <span class="opt"><span class="box">□</span>有</span>
+          <span class="opt"><span class="box">□</span>无</span>
+        </div>
+        <div class="opts">
+          <span class="opt">主要用途<span class="hint">（可多选，未用可跳过）</span>：</span>
+          <span class="opt"><span class="box">□</span>专业学习查资料</span>
+          <span class="opt"><span class="box">□</span>辅助写作/论文</span>
+          <span class="opt"><span class="box">□</span>临床问题查询</span>
+          <span class="opt"><span class="box">□</span>日常其他</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="q" style="border-bottom:none; padding-bottom:2px;">
+      <div class="num">13</div>
+      <div class="body">
+        <span class="label">请根据近半年的真实想法，对下列陈述逐条评定</span><span class="hint">（无对错之分，请按第一反应勾选）</span>
+      </div>
+    </div>
+    <table class="mx">
+      <thead>
+        <tr>
+          <th class="ic">陈述内容</th>
+          <th>1<br>完全不同意</th>
+          <th>2<br>比较不同意</th>
+          <th>3<br>一般</th>
+          <th>4<br>比较同意</th>
+          <th>5<br>完全同意</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>1. 遇到学习或专业问题时，我通常倾向于先借助 AI 获取初步参考。</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td></tr>
+        <tr><td>2. 我认为 AI 给出的专业解答在多数情况下是可靠的。</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td></tr>
+        <tr><td>3. 在图像判读中，我倾向将 AI 建议作为最终判断的重要依据。</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td></tr>
+        <tr><td>4. 参考 AI 结论后，我习惯自行核查或对照原图验证关键依据。</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td></tr>
+        <tr><td>5. 当 AI 与教材、教师或我的明显观察不符时，我不会轻易盲从。</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td></tr>
+        <tr><td>6. 我担心长期过度依赖 AI 可能会削弱自身独立判读与思考的能力。</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td><td class="c">○</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="foot">
+    <span>ThyroMentor 研究基线表 · 脱敏数据页（不含个人身份信息）</span>
+    <span>第 2 页 / 共 2 页</span>
+  </div>
+</div>
+
+</body>
+</html>

@@ -58,6 +58,7 @@ class AttemptSummary(BaseModel):
     task_code: str
     task_name: str
     status: str
+    mode: str = "independent"
     batch_index: int = 0
     score: float | None
     total: int | None
@@ -66,6 +67,15 @@ class AttemptSummary(BaseModel):
     auc: float | None = None
     feedback_unclear: int = 0
     feedback_incorrect: int = 0
+    total_time_seconds: int = 0
+    avg_time_seconds: float | None = None
+    pre_ai_accuracy: float | None = None
+    pre_ai_auc: float | None = None
+    ai_changed_count: int = 0
+    ai_wrong_to_right: int = 0
+    ai_right_to_wrong: int = 0
+    ai_stayed_right: int = 0
+    ai_stayed_wrong: int = 0
     submit_click_count: int = 0
     blocked_unanswered_count: int = 0
     modal_opened_count: int = 0
@@ -80,6 +90,11 @@ class AdminAttemptUserSummary(BaseModel):
     user_id: int
     username: str
     display_name: str | None
+    work_hospital: str | None = None
+    physician_title: str | None = None
+    career_stage: str | None = None
+    career_stage_other: str | None = None
+    trial_arm: str | None = None
     submitted_attempts: int = 0
     in_progress_attempts: int = 0
     submitted_answered: int = 0
@@ -96,6 +111,17 @@ class AdminAttemptUserSummary(BaseModel):
     npv: float | None = None
     sensitivity: float | None = None
     specificity: float | None = None
+    total_time_seconds: int = 0
+    avg_time_seconds: float | None = None
+    pre_ai_accuracy: float | None = None
+    pre_ai_auc: float | None = None
+    ai_changed_count: int = 0
+    ai_wrong_to_right: int = 0
+    ai_right_to_wrong: int = 0
+    ai_stayed_right: int = 0
+    ai_stayed_wrong: int = 0
+    feedback_unclear: int = 0
+    feedback_incorrect: int = 0
 
 
 class AdminAttemptDedupeAction(BaseModel):
@@ -174,6 +200,9 @@ class AdminAttemptDetailRow(BaseModel):
     doctor_malignancy_score: float | None
     source_center: str
     source_file_path: str
+    pre_ai_answer_text: str | None = None
+    ai_suggested_label: str | None = None
+    ai_disagree_reason: str = ""
 
 
 class AdminSubmitEventItem(BaseModel):

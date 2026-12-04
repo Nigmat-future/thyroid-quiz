@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ThyroMentor · 甲状腺 FNA 细胞学 AI 教学与评估平台</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20260901a">
+  <link rel="stylesheet" href="/static/teach.css?v=20261128c">
+</head>
+<body class="teach">
+  <div class="page-backdrop"></div>
+
+  <header class="teach-topbar">
+    <a class="teach-brand" href="/">
+      <svg class="teach-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5 6c5 0 9 4 9 10s-3 10-7 10c-3 0-4-4-4-9S3 6 5 6Z"/>
+        <path d="M27 6c-5 0-9 4-9 10s3 10 7 10c3 0 4-4 4-9S29 6 27 6Z"/>
+        <path d="M13 14h6v5h-6z"/>
+      </svg>
+      <span class="teach-brand-text">
+        <strong>ThyroMentor</strong>
+        <small>甲状腺 FNA 细胞学 AI 教学与评估</small>
+      </span>
+    </a>
+    <nav class="teach-nav" aria-label="主导航">
+      <a href="/" class="nav-link active" aria-current="page">病例作答</a>
+      <a href="/author" class="nav-link hidden" data-role="author admin">题库与存储</a>
+      <a href="/admin" class="nav-link hidden" data-role="admin">数据与统计</a>
+    </nav>
+    <span class="teach-user" id="teach-user"></span>
+  </header>
+
+  <main class="page-shell teach-home">
+    <section class="panel teach-unauth hidden" id="auth-state"></section>
+
+    <div id="body-after-auth" class="hidden">
+      <header class="home-intro">
+        <div class="home-intro-copy">
+          <p class="home-kicker">临床细胞学阅片训练与评估工作台</p>
+          <h1>病例作答</h1>
+        </div>
+      </header>
+
+      <section class="resume-banner hidden" id="resume-banner" aria-label="当前学习进度"></section>
+
+      <details class="protocol-card" id="protocol-details" open>
+        <summary class="protocol-summary">
+          <span>单题三步闭环说明（AI 前锁定首答 → AI 中校准解析 → AI 后复核定稿）</span>
+          <em class="protocol-toggle-hint">展开 / 收起</em>
+        </summary>
+        <ol class="mode-legend">
+          <li>
+            <h2>AI 前 · 自主首答</h2>
+            <p>先独立观察涂片并选择五档判读等级，锁定后作为首答永久保留，防止先验锚定偏差。</p>
+          </li>
+          <li class="is-ai-step">
+            <h2>AI 中 · 校准概率与依据</h2>
+            <p>首答锁定后即时展示 ThyroMentor 五档校准概率分布、关键细胞学征象与简要解析。</p>
+          </li>
+          <li>
+            <h2>AI 后 · 复核定稿</h2>
+            <p>对照原图选择维持首答、采纳 AI 或改为其他等级，确认定稿后进入下一例。</p>
+          </li>
+        </ol>
+      </details>
+
+      <div id="tasks-root" class="tasks-list"><p class="brand-copy">正在加载任务与批次进度…</p></div>
+    </div>
+  </main>
+
+  <script type="module" src="/static/js/teach_nav.js?v=20261127a"></script>
+  <script type="module" src="/static/js/teach_home.js?v=20261128d"></script>
+</body>
+</html>

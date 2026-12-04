@@ -7,8 +7,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import require_profile_complete
+from app.config import settings
 from app.db import get_db
 from app.models import (
+    MODE_AI_REVIEW,
+    MODE_INDEPENDENT,
     ROLE_DOCTOR,
     STATUS_IN_PROGRESS,
     STATUS_SUBMITTED,
@@ -16,6 +19,7 @@ from app.models import (
     SUBMIT_OUTCOME_ALREADY_SUBMITTED,
     SUBMIT_OUTCOME_API_INCOMPLETE,
     SUBMIT_OUTCOME_API_SUCCESS,
+    Answer,
     Attempt,
     Question,
     Task,
@@ -44,6 +48,7 @@ from app.services.submit_events import (
     record_server_submit_outcome,
     record_submit_event,
 )
+from app.services.trial_arms import ai_enabled_ids_for_attempt
 
 attempts_router = APIRouter(prefix="/api/attempts", tags=["attempts"])
 
@@ -96,6 +101,7 @@ def create_or_resume_attempt(
             Attempt.user_id == user.id,
             Attempt.task_id == task.id,
             Attempt.batch_index == batch_index,
+            Attempt.mode == MODE_INDEPENDENT,
             Attempt.status == STATUS_IN_PROGRESS,
         )
     )
@@ -105,6 +111,7 @@ def create_or_resume_attempt(
                 Attempt.user_id == user.id,
                 Attempt.task_id == task.id,
                 Attempt.batch_index == batch_index,
+                Attempt.mode == MODE_INDEPENDENT,
                 Attempt.status == STATUS_SUBMITTED,
             )
         )
@@ -215,6 +222,43 @@ def submit(
         )
         # 幂等：已提交直接返回结果
         return build_result_view(db, attempt)
+    if attempt.mode == MODE_AI_REVIEW:
+        ai_ids = ai_enabled_ids_for_attempt(db, attempt)
+        if ai_ids:
+            pending = db.scalar(
+                select(func.count(Answer.id)).where(
+                    Answer.attempt_id == attempt.id,
+                    Answer.question_id.in_(ai_ids),
+                    Answer.answer_text != "",
+                    Answer.ai_final_at.is_(None),
+                )
+            )
+            if pending:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    f"还有 {pending} 题未在查看 AI 建议后确认最终判读",
+                )
+    if settings.is_teaching_site:
+        # 教学站：每题首答都必须已提交锁定（无 AI 题“确认本题”，有 AI 题“锁定首答”）
+        total_q = db.scalar(
+            select(func.count(Question.id)).where(
+                Question.task_id == attempt.task_id,
+                Question.batch_index == attempt.batch_index,
+                Question.is_deleted == 0,
+            )
+        )
+        locked_q = db.scalar(
+            select(func.count(Answer.id)).where(
+                Answer.attempt_id == attempt.id,
+                Answer.answer_text != "",
+                Answer.first_locked_at.is_not(None),
+            )
+        )
+        if int(locked_q or 0) < int(total_q or 0):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"还有 {int(total_q or 0) - int(locked_q or 0)} 题未锁定首答，不能交卷",
+            )
     try:
         submit_attempt(db, attempt)
     except IncompleteAttemptError as exc:

@@ -1,8 +1,10 @@
-// 超声图灯箱：拖拽平移、滚轮缩放、双指缩放。
+// 超声/细胞学图灯箱：拖拽平移、滚轮缩放、双指缩放、手机双击放大与缩放倍率显示。
 // 答题页曾把第二次拖拽的 Y 起点写成 lightboxDragStart.y，导致松手后再拖会跳。
 
 export const MIN_SCALE = 0.1;
 export const MAX_SCALE = 6;
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_DISTANCE = 28;
 
 export function clampScale(scale) {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
@@ -74,6 +76,12 @@ export function createLightbox({
   actualBtn,
   zoomInBtn,
   zoomOutBtn,
+  prevBtn,
+  nextBtn,
+  onPrev,
+  onNext,
+  scaleLabel,
+  captionEl,
   getViewport = () => ({ width: window.innerWidth, height: window.innerHeight }),
 } = {}) {
   let scale = 1;
@@ -82,10 +90,19 @@ export function createLightbox({
   let pointers = new Map();
   let dragStart = { x: 0, y: 0 };
   let pinchStart = null;
+  let downPoint = null;
+  let movedSignificantly = false;
+  let lastTap = null;
+
+  function updateScaleLabel() {
+    if (!scaleLabel) return;
+    scaleLabel.textContent = `${Math.round(scale * 100)}%`;
+  }
 
   function apply() {
     image.style.transform = `translate(${offset.x}px, ${offset.y}px) scale(${scale})`;
     stage.classList.toggle("is-draggable", scale > fitScale + 0.02);
+    updateScaleLabel();
   }
 
   function focusFromClient(clientX, clientY) {
@@ -103,8 +120,8 @@ export function createLightbox({
   function fit() {
     if (!image.naturalWidth || !image.naturalHeight) return;
     const view = getViewport();
-    const maxW = view.width * 0.92;
-    const maxH = view.height * 0.82;
+    const maxW = view.width * 0.94;
+    const maxH = view.height * 0.80;
     fitScale = Math.min(maxW / image.naturalWidth, maxH / image.naturalHeight, 1);
     scale = fitScale;
     offset = { x: 0, y: 0 };
@@ -132,14 +149,54 @@ export function createLightbox({
     apply();
   }
 
+  function toggleDoubleTapZoom(clientX, clientY) {
+    if (scale > fitScale * 1.15) {
+      fit();
+      return;
+    }
+    const targetScale = clampScale(Math.max(fitScale * 2.4, 1.25));
+    const focus = focusFromClient(clientX, clientY);
+    const next = zoomToward({
+      scale,
+      offset,
+      nextScale: targetScale,
+      focusX: focus.x,
+      focusY: focus.y,
+    });
+    scale = next.scale;
+    offset = next.offset;
+    apply();
+  }
+
   function resetPointers() {
     pointers = new Map();
     pinchStart = null;
     dragStart = { x: 0, y: 0 };
+    downPoint = null;
+    movedSignificantly = false;
   }
 
-  function open(url) {
+  function setCaption(text = "") {
+    if (!captionEl) return;
+    captionEl.textContent = text || "";
+    captionEl.classList.toggle("hidden", !text);
+  }
+
+  function setNavState({ canPrev = true, canNext = true } = {}) {
+    if (prevBtn) prevBtn.disabled = !canPrev;
+    if (nextBtn) nextBtn.disabled = !canNext;
+  }
+
+  function open(url, options = {}) {
     resetPointers();
+    lastTap = null;
+    setCaption(options.caption || "");
+    if (options.canPrev !== undefined || options.canNext !== undefined) {
+      setNavState({
+        canPrev: options.canPrev !== false,
+        canNext: options.canNext !== false,
+      });
+    }
     image.src = url;
     overlay.classList.remove("hidden");
     overlay.setAttribute("aria-hidden", "false");
@@ -162,6 +219,8 @@ export function createLightbox({
     }
     const pts = pointerList();
     if (pts.length >= 2) {
+      movedSignificantly = true;
+      lastTap = null;
       const [a, b] = pts;
       pinchStart = {
         scale,
@@ -172,6 +231,8 @@ export function createLightbox({
       return;
     }
     pinchStart = null;
+    downPoint = { x: event.clientX, y: event.clientY };
+    movedSignificantly = false;
     dragStart = dragOrigin(event.clientX, event.clientY, offset);
   }
 
@@ -180,6 +241,7 @@ export function createLightbox({
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const pts = pointerList();
     if (pts.length >= 2) {
+      movedSignificantly = true;
       const [a, b] = pts;
       const currentMid = focusFromClient(midpoint(a, b).x, midpoint(a, b).y);
       const start = pinchStart || {
@@ -203,11 +265,15 @@ export function createLightbox({
       return;
     }
     if (pinchStart) return;
+    if (downPoint && pointerDistance(downPoint, { x: event.clientX, y: event.clientY }) > 8) {
+      movedSignificantly = true;
+    }
     offset = panTo(event.clientX, event.clientY, dragStart);
     apply();
   }
 
   function onPointerUp(event) {
+    const wasSingleTap = pointers.size === 1 && !pinchStart && !movedSignificantly;
     pointers.delete(event.pointerId);
     try {
       stage.releasePointerCapture(event.pointerId);
@@ -220,20 +286,36 @@ export function createLightbox({
       const p = pts[0];
       dragStart = dragOrigin(p.x, p.y, offset);
     }
+    if (wasSingleTap) {
+      const now = Date.now();
+      const pt = { x: event.clientX, y: event.clientY, time: now };
+      if (
+        lastTap
+        && now - lastTap.time <= DOUBLE_TAP_MS
+        && pointerDistance(lastTap, pt) <= DOUBLE_TAP_DISTANCE
+      ) {
+        lastTap = null;
+        toggleDoubleTapZoom(event.clientX, event.clientY);
+      } else {
+        lastTap = pt;
+      }
+    }
   }
 
   image.addEventListener("load", fit);
   closeBtn?.addEventListener("click", close);
+  prevBtn?.addEventListener("click", () => onPrev?.());
+  nextBtn?.addEventListener("click", () => onNext?.());
   fitBtn?.addEventListener("click", fit);
   actualBtn?.addEventListener("click", setActualSize);
-  zoomInBtn?.addEventListener("click", () => zoomBy(0.2));
-  zoomOutBtn?.addEventListener("click", () => zoomBy(-0.2));
+  zoomInBtn?.addEventListener("click", () => zoomBy(0.25));
+  zoomOutBtn?.addEventListener("click", () => zoomBy(-0.25));
   overlay.addEventListener("click", (event) => {
     if (event.target === overlay) close();
   });
   stage.addEventListener("wheel", (event) => {
     event.preventDefault();
-    zoomBy(event.deltaY > 0 ? -0.16 : 0.16, focusFromClient(event.clientX, event.clientY));
+    zoomBy(event.deltaY > 0 ? -0.18 : 0.18, focusFromClient(event.clientX, event.clientY));
   }, { passive: false });
   stage.addEventListener("pointerdown", onPointerDown);
   stage.addEventListener("pointermove", onPointerMove);
@@ -243,8 +325,19 @@ export function createLightbox({
     if (!overlay.classList.contains("hidden")) fit();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !overlay.classList.contains("hidden")) close();
+    if (overlay.classList.contains("hidden")) return;
+    if (event.key === "Escape") close();
+    else if (event.key === "ArrowLeft" && onPrev) {
+      event.preventDefault();
+      onPrev();
+    } else if (event.key === "ArrowRight" && onNext) {
+      event.preventDefault();
+      onNext();
+    }
+    else if (event.key === "+" || event.key === "=") zoomBy(0.25);
+    else if (event.key === "-") zoomBy(-0.25);
+    else if (event.key === "0") fit();
   });
 
-  return { open, close, fit };
+  return { open, close, fit, setCaption, setNavState };
 }

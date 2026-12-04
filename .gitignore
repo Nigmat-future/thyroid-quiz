@@ -17,6 +17,7 @@ env/
 data/
 storage/
 !storage/.gitkeep
+storage_teach/
 *.db
 *.db-journal
 *.db-wal

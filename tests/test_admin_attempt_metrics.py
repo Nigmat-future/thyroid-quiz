@@ -159,6 +159,7 @@ def test_admin_attempt_user_summaries_follow_filters(client: TestClient) -> None
             "ground_truths": json.dumps(
                 ["确定不是癌", "确定不是癌", "确定是癌", "确定是癌"]
             ),
+            "batch_index_start": "0",
         },
         files=[
             ("files", ("a.png", _png(31), "image/png")),
@@ -168,12 +169,21 @@ def test_admin_attempt_user_summaries_follow_filters(client: TestClient) -> None
         ],
     )
     assert upload_response.status_code == 201, upload_response.text
+    upload_response2 = author.post(
+        "/api/tasks/fna_binary_5class/questions/upload",
+        data={
+            "ground_truths": json.dumps(["确定不是癌"]),
+            "batch_index_start": "1",
+        },
+        files=[("files", ("e.png", _png(35), "image/png"))],
+    )
+    assert upload_response2.status_code == 201, upload_response2.text
 
     doctor_one = TestClient(client.app)
     doctor_one_id = _make_user(doctor_one, "doctor_a")
     _login(doctor_one, "doctor_a")
     first_attempt = doctor_one.post(
-        "/api/attempts", json={"task_code": "fna_binary_5class"}
+        "/api/attempts", json={"task_code": "fna_binary_5class", "batch_index": 0}
     ).json()
     first_answers = ["确定不是癌", "不确定", "倾向是癌", "确定是癌"]
     for question, answer in zip(first_attempt["questions"], first_answers, strict=True):
@@ -186,7 +196,7 @@ def test_admin_attempt_user_summaries_follow_filters(client: TestClient) -> None
     assert submit_response.status_code == 200, submit_response.text
 
     in_progress_attempt = doctor_one.post(
-        "/api/attempts", json={"task_code": "fna_binary_5class"}
+        "/api/attempts", json={"task_code": "fna_binary_5class", "batch_index": 1}
     ).json()
     response = doctor_one.put(
         f"/api/attempts/{in_progress_attempt['id']}/answers/{in_progress_attempt['questions'][0]['id']}",
@@ -198,7 +208,7 @@ def test_admin_attempt_user_summaries_follow_filters(client: TestClient) -> None
     _make_user(doctor_two, "doctor_b")
     _login(doctor_two, "doctor_b")
     second_attempt = doctor_two.post(
-        "/api/attempts", json={"task_code": "fna_binary_5class"}
+        "/api/attempts", json={"task_code": "fna_binary_5class", "batch_index": 0}
     ).json()
     second_answers = ["倾向是癌", "确定不是癌", "倾向不是癌", "确定是癌"]
     for question, answer in zip(second_attempt["questions"], second_answers, strict=True):
@@ -249,6 +259,9 @@ def test_admin_attempt_user_summaries_follow_filters(client: TestClient) -> None
     assert in_progress_user["in_progress_answered"] == 1
     assert in_progress_user["accuracy"] == 1.0
     assert in_progress_user["auc"] is None
+    assert "work_hospital" in submitted_user
+    assert "pre_ai_accuracy" in submitted_user
+    assert "avg_time_seconds" in submitted_user
 
 
 def test_admin_attempts_include_image_feedback_counts(client: TestClient) -> None:

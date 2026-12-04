@@ -1,0 +1,675 @@
+"""AI 教学评估站：四组随机对照、训练/测试批次、首答锁定、AI 建议受控放行、导入与导出。"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select, update
+
+from app.config import settings
+from app.db import SessionLocal
+from app.models import ROLE_ADMIN, ROLE_AUTHOR, Question, User
+from tests.test_attempts import _login, _make_user, _seed_task
+
+OPTS = ["良性", "恶性"]
+
+
+@pytest.fixture
+def teaching(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "site_profile", "teaching")
+
+
+def _set_arm(username: str, arm: str | None) -> None:
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == username))
+        user.trial_arm = arm
+        db.commit()
+
+
+def _arm_of(username: str) -> str | None:
+    with SessionLocal() as db:
+        return db.scalar(select(User.trial_arm).where(User.username == username))
+
+
+def _setup(
+    client: TestClient, *, with_ai: bool = True, arm: str = "g4_ai500"
+) -> tuple[TestClient, list[dict]]:
+    """author 建任务（3 题，第 1 批 = 训练批次）并可选导入 AI 建议；doc1 固定分到 arm 组。"""
+    author = TestClient(client.app)
+    _make_user(author, "auth1", ROLE_AUTHOR)
+    _login(author, "auth1")
+    questions = _seed_task(author, code="t1", n_q=3, opts=OPTS)
+    if with_ai:
+        r = author.put(
+            "/api/teach/tasks/t1/ai-suggestions",
+            json={
+                "model_name": "demo-llm",
+                "prompt_version": "v1",
+                "items": [
+                    {
+                        "question_id": q["id"],
+                        "suggested_label": "恶性",
+                        "confidence_level": "medium",
+                        "features": ["核沟", "核内假包涵体"],
+                        "rationale": "见乳头状核特征。",
+                    }
+                    for q in questions
+                ],
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["created"] == 3
+    _make_user(client, "doc1")
+    _set_arm("doc1", arm)
+    _login(client, "doc1")
+    return author, questions
+
+
+def _start(client: TestClient, code: str = "t1", batch_index: int = 0) -> dict:
+    # 作答模式由服务端按分组与批次决定，前端传什么都不影响
+    r = client.post(
+        "/api/teach/attempts",
+        json={"task_code": code, "batch_index": batch_index, "mode": "ai_assist"},
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_teach_api_is_absent_on_research_site(client: TestClient) -> None:
+    _make_user(client, "doc1")
+    _login(client, "doc1")
+    assert client.get("/api/teach/tasks").status_code == 404
+    r = client.post("/api/teach/attempts", json={"task_code": "t1", "mode": "ai_assist"})
+    assert r.status_code == 404
+
+
+def test_home_page_follows_site_profile(client: TestClient, teaching: None) -> None:
+    assert "teach_home.js" in client.get("/").text
+
+
+def test_independent_mode_never_serves_ai(client: TestClient, teaching: None) -> None:
+    _, questions = _setup(client, arm="g1_ai0")
+    attempt = _start(client)
+    assert attempt["mode"] == "independent"
+    assert not any(q["ai_available"] for q in attempt["questions"])
+    r = client.post(f"/api/teach/attempts/{attempt['id']}/questions/{questions[0]['id']}/ai")
+    assert r.status_code == 403
+
+
+def test_ai_review_requires_first_answer_and_snapshots_it(
+    client: TestClient, teaching: None
+) -> None:
+    _, questions = _setup(client)
+    attempt = _start(client)
+    assert attempt["mode"] == "ai_review"
+    qid = questions[0]["id"]
+    url = f"/api/teach/attempts/{attempt['id']}/questions/{qid}/ai"
+
+    assert client.post(url).status_code == 409  # 还没独立作答
+
+    client.put(f"/api/attempts/{attempt['id']}/answers/{qid}", json={"answer_text": "良性"})
+    r = client.post(url)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["suggested_label"] == "恶性"
+    assert body["pre_ai_answer_text"] == "良性"
+    assert body["probabilities"] is None
+    assert "ground_truth" not in body
+
+    # 看过 AI 后首答锁定：普通保存改不了判读，但备注、理由照常保存
+    r = client.put(
+        f"/api/attempts/{attempt['id']}/answers/{qid}",
+        json={"answer_text": "恶性", "ai_disagree_reason": "涂片细胞量不足"},
+    )
+    assert r.status_code == 200
+    assert r.json()["answer_text"] == "良性"
+    assert r.json()["ai_disagree_reason"] == "涂片细胞量不足"
+    assert r.json()["ai_final_confirmed"] is False
+
+    # 不带理由字段的保存（旧前端）不会清掉已写的理由
+    r = client.put(f"/api/attempts/{attempt['id']}/answers/{qid}", json={"answer_text": "良性"})
+    assert r.json()["ai_disagree_reason"] == "涂片细胞量不足"
+    assert client.post(url).json()["pre_ai_answer_text"] == "良性"
+
+
+def test_ai_review_second_answer_is_explicit_and_one_shot(
+    client: TestClient, teaching: None
+) -> None:
+    _, questions = _setup(client)
+    attempt = _start(client)
+    base = f"/api/teach/attempts/{attempt['id']}/questions"
+    for q in questions:
+        client.put(f"/api/attempts/{attempt['id']}/answers/{q['id']}", json={"answer_text": "良性"})
+    qid = questions[0]["id"]
+
+    # 没看 AI 不能确认；选项外的答案不接受
+    assert client.post(f"{base}/{qid}/final", json={"answer_text": "良性"}).status_code == 409
+    client.post(f"{base}/{qid}/ai")
+    assert client.post(f"{base}/{qid}/final", json={"answer_text": "未知"}).status_code == 400
+
+    r = client.post(f"{base}/{qid}/final", json={"answer_text": "恶性"})  # 修改
+    assert r.status_code == 200, r.text
+    assert r.json()["answer_text"] == "恶性"
+    assert r.json()["pre_ai_answer_text"] == "良性"
+    assert r.json()["ai_final_confirmed"] is True
+    assert client.post(f"{base}/{qid}/final", json={"answer_text": "良性"}).status_code == 409
+
+    # 其余题没确认最终判读时，服务端拒绝提交
+    r = client.post(f"/api/attempts/{attempt['id']}/submit")
+    assert r.status_code == 409
+    for q in questions[1:]:
+        client.post(f"{base}/{q['id']}/ai")
+        r = client.post(f"{base}/{q['id']}/final", json={"answer_text": "良性"})  # 维持
+        assert r.status_code == 200
+    assert client.post(f"/api/attempts/{attempt['id']}/submit").status_code == 200
+
+
+def test_final_answer_endpoint_is_ai_review_only(client: TestClient, teaching: None) -> None:
+    _, questions = _setup(client, arm="g1_ai0")
+    attempt = _start(client)
+    assert attempt["mode"] == "independent"
+    url = f"/api/teach/attempts/{attempt['id']}/questions/{questions[0]['id']}"
+    assert client.post(f"{url}/final", json={"answer_text": "良性"}).status_code == 403
+
+
+def test_modes_are_separate_attempts_and_need_full_ai_coverage(
+    client: TestClient, teaching: None
+) -> None:
+    # AI 建议没导入完整的训练批次：即使分在第四组也只能独立作答
+    _setup(client, with_ai=False)
+    first = _start(client)
+    assert first["mode"] == "independent"
+    assert _start(client)["id"] == first["id"]  # 续答
+
+    tasks = client.get("/api/teach/tasks").json()
+    batch = tasks[0]["batches"][0]
+    assert batch["ai_ready"] is False
+    assert batch["modes"]["independent"]["attempt_id"] == first["id"]
+    assert batch["modes"]["ai_review"]["status"] == "not_started"
+
+
+def test_import_rejects_llm_probabilities_and_locks_viewed_items(
+    client: TestClient, teaching: None
+) -> None:
+    author, questions = _setup(client)
+    qid = questions[0]["id"]
+    item = {"question_id": qid, "suggested_label": "良性"}
+
+    r = author.put(
+        "/api/teach/tasks/t1/ai-suggestions",
+        json={"model_name": "m", "items": [{**item, "probabilities": {"良性": 0.7, "恶性": 0.3}}]},
+    )
+    assert r.status_code == 422  # LLM 不能提供分类概率
+
+    r = author.put(
+        "/api/teach/tasks/t1/ai-suggestions",
+        json={"model_name": "m", "items": [{**item, "suggested_label": "不存在"}]},
+    )
+    assert r.status_code == 400
+
+    # source_kind=classifier 允许导入校准后的二分类风险概率（{"恶性", "良性"}）
+    r = author.put(
+        "/api/teach/tasks/t1/ai-suggestions",
+        json={
+            "model_name": "m-cal",
+            "source_kind": "classifier",
+            "items": [
+                {
+                    **item,
+                    "confidence_level": "medium",
+                    "probabilities": {"恶性": 0.18, "良性": 0.82},
+                }
+            ],
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["updated"] == 1
+
+    # 非法概率键名仍被拒绝
+    r = author.put(
+        "/api/teach/tasks/t1/ai-suggestions",
+        json={
+            "model_name": "m-cal",
+            "source_kind": "classifier",
+            "items": [{**item, "probabilities": {"未知类别": 0.5}}],
+        },
+    )
+    assert r.status_code == 400
+
+    attempt = _start(client)
+    client.put(f"/api/attempts/{attempt['id']}/answers/{qid}", json={"answer_text": "良性"})
+    revealed = client.post(f"/api/teach/attempts/{attempt['id']}/questions/{qid}/ai")
+    assert revealed.status_code == 200
+    assert revealed.json()["probabilities"] == {"恶性": 0.18, "良性": 0.82}
+    assert revealed.json()["confidence_level"] == "medium"
+    r = author.put(
+        "/api/teach/tasks/t1/ai-suggestions",
+        json={
+            "model_name": "m2",
+            "items": [item, {"question_id": 999999, "suggested_label": "良性"}],
+        },
+    )
+    assert r.status_code == 200
+    assert r.json() == {"created": 0, "updated": 0, "locked": [qid], "not_found": ["999999"]}
+
+    assert client.put("/api/teach/tasks/t1/ai-suggestions", json={}).status_code == 403
+
+
+def test_export_has_pre_and_post_ai_columns(client: TestClient, teaching: None) -> None:
+    # _seed_task 的标准答案依次为 良性 / 恶性 / 良性；AI 一律建议“恶性”
+    _, questions = _setup(client)
+    attempt = _start(client)
+    base = f"/api/teach/attempts/{attempt['id']}/questions"
+    # 第 1 题真值良性：首答对，跟了 AI 改错 → 带错
+    # 第 2 题真值恶性：首答错，跟了 AI 改对 → 带对
+    # 第 3 题真值良性：首答对，没跟 AI → 维持正确
+    finals = ["恶性", "恶性", "良性"]
+    for q, final in zip(questions, finals, strict=True):
+        client.put(f"/api/attempts/{attempt['id']}/answers/{q['id']}", json={"answer_text": "良性"})
+        client.post(f"{base}/{q['id']}/ai")
+        client.post(f"{base}/{q['id']}/final", json={"answer_text": final})
+
+    assert client.get("/api/teach/export.csv").status_code == 403
+    admin = TestClient(client.app)
+    _make_user(admin, "boss", ROLE_ADMIN)
+    _login(admin, "boss")
+    lines = admin.get("/api/teach/export.csv").text.lstrip("﻿").splitlines()
+    header = lines[0].split(",")
+    rows = [dict(zip(header, line.split(","), strict=True)) for line in lines[1:]]
+    row = rows[0]
+    assert row["mode"] == "ai_review"
+    assert row["phase"] == "training"
+    assert row["first_locked_at"]
+    order = [q["id"] for q in attempt["questions"]]
+    assert row["display_position"] == str(order.index(int(row["question_id"])) + 1)
+    assert row["pre_ai_answer"] == "良性"
+    assert row["final_answer"] == "恶性"
+    assert row["ai_label"] == "恶性"
+    assert row["changed_after_ai"] == "1"
+    assert row["final_agrees_with_ai"] == "1"
+    assert row["ai_final_at"]
+    assert (row["pre_ai_correct"], row["final_correct"], row["ai_correct"]) == ("1", "0", "0")
+    assert [r["ai_effect"] for r in rows] == ["right_to_wrong", "wrong_to_right", "stayed_right"]
+    assert [r["final_agrees_with_ai"] for r in rows] == ["1", "1", "0"]
+
+
+def test_answer_write_is_redone_after_concurrent_insert() -> None:
+    """自动保存与“查看 AI”同时给同一题建行时，输的一方回滚后重做，而不是报 500。"""
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services.answers import _write_with_retry
+
+    calls: list[str] = []
+
+    class FakeSession:
+        def rollback(self) -> None:
+            calls.append("rollback")
+
+    def write() -> str:
+        calls.append("write")
+        if calls.count("write") == 1:
+            raise IntegrityError("insert", {}, Exception("unique"))
+        return "saved"
+
+    assert _write_with_retry(FakeSession(), write) == "saved"
+    assert calls == ["write", "rollback", "write"]
+
+
+def test_teach_result_exposes_three_stage_journey_without_ground_truth(
+    client: TestClient, teaching: None
+) -> None:
+    _, questions = _setup(client)
+    attempt = _start(client)
+    base = f"/api/teach/attempts/{attempt['id']}/questions"
+    for idx, q in enumerate(questions):
+        client.put(
+            f"/api/attempts/{attempt['id']}/answers/{q['id']}",
+            json={"answer_text": "良性", "ai_disagree_reason": "核沟不明显" if idx == 2 else ""},
+        )
+        client.post(f"{base}/{q['id']}/ai")
+        client.post(
+            f"{base}/{q['id']}/final",
+            json={"answer_text": "恶性" if idx == 0 else "良性"},
+        )
+
+    sub = client.post(f"/api/attempts/{attempt['id']}/submit")
+    assert sub.status_code == 200, sub.text
+    res = client.get(f"/api/attempts/{attempt['id']}/result").json()
+    assert res["mode"] == "ai_review"
+    assert "score" not in res
+    assert "correct" not in res
+    row0 = next(row for row in res["rows"] if row["question_id"] == questions[0]["id"])
+    assert row0["pre_ai_answer_text"] == "良性"
+    assert row0["ai_suggested_label"] == "恶性"
+    assert row0["answer_text"] == "恶性"
+    assert row0["ai_final_confirmed"] is True
+    assert "ground_truth" not in row0
+    assert "is_correct" not in row0
+
+
+def test_teach_tasks_completed_count_and_ai_storage_endpoints(
+    client: TestClient, teaching: None
+) -> None:
+    author, questions = _setup(client)
+    attempt = _start(client)
+    q0 = questions[0]["id"]
+    # 仅完成首答但未确认终答：answered=1，但 completed 仍为 0
+    client.put(f"/api/attempts/{attempt['id']}/answers/{q0}", json={"answer_text": "良性"})
+    client.post(f"/api/teach/attempts/{attempt['id']}/questions/{q0}/ai")
+
+    tasks = client.get("/api/teach/tasks").json()
+    mode_state = tasks[0]["batches"][0]["modes"]["ai_review"]
+    assert mode_state["answered"] == 1
+    assert mode_state["completed"] == 0
+
+    client.post(
+        f"/api/teach/attempts/{attempt['id']}/questions/{q0}/final",
+        json={"answer_text": "恶性"},
+    )
+    tasks_after = client.get("/api/teach/tasks").json()
+    assert tasks_after[0]["batches"][0]["modes"]["ai_review"]["completed"] == 1
+
+    # author 可查看已存储 AI 建议及锁定标记，并导出备份 JSON
+    items = author.get("/api/teach/tasks/t1/ai-suggestions/items").json()
+    assert len(items) == 3
+    by_qid = {item["question_id"]: item for item in items}
+    assert by_qid[q0]["locked"] is True
+    assert by_qid[questions[1]["id"]]["locked"] is False
+
+    exported = author.get("/api/teach/tasks/t1/ai-suggestions/export.json").json()
+    assert exported["model_name"] == "demo-llm"
+    assert len(exported["items"]) == 3
+
+
+def test_teach_ui_mobile_and_storage_assets() -> None:
+    from pathlib import Path
+
+    web = Path(__file__).parents[1] / "web"
+    home_html = (web / "teach_home.html").read_text(encoding="utf-8")
+    quiz_html = (web / "teach_quiz.html").read_text(encoding="utf-8")
+    author_html = (web / "author_task.html").read_text(encoding="utf-8")
+    teach_css = (web / "teach.css").read_text(encoding="utf-8")
+    store_js = (web / "js" / "attempt_store.js").read_text(encoding="utf-8")
+
+    assert "viewport-fit=cover" in home_html
+    assert "viewport-fit=cover" in quiz_html
+    assert "resume-banner" in home_html
+    assert "inline-stepper" in quiz_html
+    assert "export-backup-btn" in quiz_html
+    assert "teach-ai-storage-panel" in author_html
+    assert "font-size: 16px" in teach_css
+    assert "safe-area-inset-bottom" in teach_css
+    assert "loadAiSuggestionCache" in store_js
+    assert "downloadAttemptBackup" in store_js
+
+
+def test_admin_attempts_expose_pre_ai_and_shift_metrics_for_charts(
+    client: TestClient, teaching: None
+) -> None:
+    _, questions = _setup(client)
+    attempt = _start(client)
+    base = f"/api/teach/attempts/{attempt['id']}/questions"
+    # _setup 真值依次为 良性 / 恶性 / 良性；AI 全建议“恶性”
+    # 第 1 题首答良性(对)->终答恶性(错): 带错 1
+    # 第 2 题首答良性(错)->终答恶性(对): 带对 1
+    # 第 3 题首答良性(对)->终答良性(对): 维持
+    finals = ["恶性", "恶性", "良性"]
+    for q, final in zip(questions, finals, strict=True):
+        client.put(
+            f"/api/attempts/{attempt['id']}/answers/{q['id']}",
+            json={"answer_text": "良性", "time_spent_seconds": 10},
+        )
+        client.post(f"{base}/{q['id']}/ai")
+        client.post(f"{base}/{q['id']}/final", json={"answer_text": final})
+    client.post(f"/api/attempts/{attempt['id']}/submit")
+
+    admin = TestClient(client.app)
+    _make_user(admin, "chart_boss", ROLE_ADMIN)
+    _login(admin, "chart_boss")
+
+    attempts = admin.get("/api/admin/attempts").json()
+    assert len(attempts) == 1
+    a0 = attempts[0]
+    assert a0["mode"] == "ai_review"
+    assert a0["pre_ai_accuracy"] == pytest.approx(2 / 3)
+    assert a0["score"] == pytest.approx(2 / 3)
+    assert a0["ai_changed_count"] == 2
+    assert a0["ai_wrong_to_right"] == 1
+    assert a0["ai_right_to_wrong"] == 1
+    assert a0["total_time_seconds"] == 30
+    assert a0["avg_time_seconds"] == pytest.approx(10.0)
+
+    summaries = admin.get("/api/admin/attempts/user-summaries").json()
+    doc_sum = next(item for item in summaries if item["username"] == "doc1")
+    assert doc_sum["ai_wrong_to_right"] == 1
+    assert doc_sum["ai_right_to_wrong"] == 1
+    assert doc_sum["pre_ai_accuracy"] == pytest.approx(2 / 3)
+
+    detail = admin.get(f"/api/admin/attempts/{attempt['id']}").json()
+    assert detail["rows"][0]["pre_ai_answer_text"] == "良性"
+    assert detail["rows"][0]["ai_suggested_label"] == "恶性"
+
+    from pathlib import Path
+
+    admin_html = (Path(__file__).parents[1] / "web" / "admin.html").read_text(encoding="utf-8")
+    admin_js = (Path(__file__).parents[1] / "web" / "js" / "admin.js").read_text(encoding="utf-8")
+    charts_js = (
+        Path(__file__).parents[1] / "web" / "js" / "admin_charts.js"
+    ).read_text(encoding="utf-8")
+    assert "attempts-charts-root" in admin_html
+    assert "by-user" in admin_html
+    assert "renderPersonGroupedList" in admin_js
+    assert "renderCohortCharts" in charts_js
+    assert "renderUserDetailCharts" in charts_js
+    assert a0["ai_stayed_right"] == 1
+    assert a0["ai_stayed_wrong"] == 0
+
+
+def _seed_rct_task(client: TestClient, *, n_q: int = 10, code: str = "rct10") -> list[dict]:
+    author = TestClient(client.app)
+    _make_user(author, f"auth_{code}", ROLE_AUTHOR)
+    _login(author, f"auth_{code}")
+    questions = _seed_task(author, code=code, n_q=n_q, opts=OPTS, gts=["良性", "恶性"] * (n_q // 2))
+    imp = author.put(
+        f"/api/teach/tasks/{code}/ai-suggestions",
+        json={
+            "model_name": "demo",
+            "items": [
+                {"question_id": q["id"], "suggested_label": "恶性", "confidence_level": "high"}
+                for q in questions
+            ],
+        },
+    )
+    assert imp.status_code == 200, imp.text
+    return questions
+
+
+def _doctor(client: TestClient, username: str, arm: str | None = None) -> TestClient:
+    doc = TestClient(client.app)
+    _make_user(doc, username)
+    if arm is not None:
+        _set_arm(username, arm)
+    _login(doc, username)
+    return doc
+
+
+def test_registration_randomizes_into_groups_until_each_is_full(
+    client: TestClient, teaching: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "trial_arm_capacity", 1)
+    _seed_rct_task(client)
+    arms = []
+    for i in range(4):
+        _doctor(client, f"rand{i}")
+        arms.append(_arm_of(f"rand{i}"))
+    # 每组上限 1 人：4 人恰好各占一组，满组不再分入
+    assert sorted(arms) == ["g1_ai0", "g2_ai100", "g3_ai300", "g4_ai500"]
+
+    late = _doctor(client, "late")
+    assert _arm_of("late") is None
+    task = late.get("/api/teach/tasks").json()[0]
+    assert task["enrollment_full"] is True
+    r = late.post("/api/teach/attempts", json={"task_code": "rct10", "batch_index": 0})
+    assert r.status_code == 403
+
+    # 作者账号（注册时是学员、后改角色）即使留着组别也不占名额：上面 4 名学员仍各占一组
+
+
+def test_ai_is_assigned_by_whole_batches_and_never_in_test(
+    client: TestClient, teaching: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 10 题分到 5 个训练批（每批 2 题）；AI 按整批分配
+    questions = _seed_rct_task(client)
+    with SessionLocal() as db:
+        for i, q in enumerate(questions):
+            db.execute(update(Question).where(Question.id == q["id"]).values(batch_index=i // 2))
+        db.commit()
+    expected = {
+        "g1_ai0": [False] * 5,
+        "g2_ai100": [True, False, False, False, False],
+        "g3_ai300": [True, True, True, False, False],
+        "g4_ai500": [True] * 5,
+    }
+    for arm, pattern in expected.items():
+        doc = _doctor(client, f"dose_{arm}", arm)
+        batches = doc.get("/api/teach/tasks").json()[0]["batches"]
+        assert [b["phase"] for b in batches] == ["training"] * 5
+        assert [b["effective_mode"] == "ai_review" for b in batches] == pattern
+        assert [b["ai_count"] for b in batches] == [2 if on else 0 for on in pattern]
+        att = _start(doc, "rct10")
+        assert att["lock_first_answer"] is True
+        assert att["mode"] == ("ai_review" if pattern[0] else "independent")
+        # 有 AI 的批次里每道题都带 AI
+        assert sum(q["ai_available"] for q in att["questions"]) == (2 if pattern[0] else 0)
+
+    # 测试阶段：第四组也只能独立作答
+    monkeypatch.setattr(settings, "teach_training_batches", 0)
+    doc = _doctor(client, "dose_test_phase", "g4_ai500")
+    batch = doc.get("/api/teach/tasks").json()[0]["batches"][0]
+    assert batch["phase"] == "test"
+    att = _start(doc, "rct10")
+    assert att["mode"] == "independent"
+    assert not any(q["ai_available"] for q in att["questions"])
+
+
+def test_batches_unlock_in_order_and_order_is_shuffled_per_learner(
+    client: TestClient, teaching: None
+) -> None:
+    questions = _seed_rct_task(client)
+    second_half = [q["id"] for q in questions[5:]]
+    with SessionLocal() as db:
+        db.execute(update(Question).where(Question.id.in_(second_half)).values(batch_index=1))
+        db.commit()
+
+    a = _doctor(client, "order_a", "g1_ai0")
+    b = _doctor(client, "order_b", "g1_ai0")
+    batches = a.get("/api/teach/tasks").json()[0]["batches"]
+    assert [x["unlocked"] for x in batches] == [True, False]
+    r = a.post("/api/teach/attempts", json={"task_code": "rct10", "batch_index": 1})
+    assert r.status_code == 409
+
+    att_a = _start(a, "rct10")
+    att_b = _start(b, "rct10")
+    ids_a = [q["id"] for q in att_a["questions"]]
+    ids_b = [q["id"] for q in att_b["questions"]]
+    assert sorted(ids_a) == sorted(ids_b)  # 同批题目相同
+    assert ids_a != ids_b  # 顺序因人而异（种子固定，可复现）
+    assert [q["id"] for q in _start(a, "rct10")["questions"]] == ids_a
+    # 学员视图不暴露来源备注与全局题号
+    assert all(q["note"] is None for q in att_a["questions"])
+    assert [q["batch_position"] for q in att_a["questions"]] == list(range(5))
+
+    for q in att_a["questions"]:
+        r = a.post(
+            f"/api/teach/attempts/{att_a['id']}/questions/{q['id']}/lock",
+            json={"answer_text": "良性"},
+        )
+        assert r.status_code == 200, r.text
+    assert a.post(f"/api/attempts/{att_a['id']}/submit").status_code == 200
+    assert a.get("/api/teach/tasks").json()[0]["batches"][1]["unlocked"] is True
+    assert _start(a, "rct10", batch_index=1)["batch_index"] == 1
+
+
+def test_first_answer_is_locked_once_submitted(client: TestClient, teaching: None) -> None:
+    _, questions = _setup(client, arm="g1_ai0")
+    attempt = _start(client)
+    aid = attempt["id"]
+    q0, q1, q2 = (q["id"] for q in questions)
+    lock = f"/api/teach/attempts/{aid}/questions/{{}}/lock"
+
+    client.put(f"/api/attempts/{aid}/answers/{q0}", json={"answer_text": "良性"})
+    r = client.post(lock.format(q0), json={"answer_text": "良性"})
+    assert r.status_code == 200
+    assert r.json()["first_locked"] is True
+    # 自动保存改不动已提交的首答，备注照常保存
+    r = client.put(f"/api/attempts/{aid}/answers/{q0}", json={"answer_text": "恶性", "note": "x"})
+    assert (r.json()["answer_text"], r.json()["note"]) == ("良性", "x")
+    assert client.post(lock.format(q0), json={"answer_text": "恶性"}).status_code == 409
+    assert client.post(lock.format(q0), json={"answer_text": "良性"}).status_code == 200
+    assert client.post(lock.format(q1), json={"answer_text": "未知"}).status_code == 400
+
+    # 只选了答案、没提交首答的题不能交卷
+    client.put(f"/api/attempts/{aid}/answers/{q1}", json={"answer_text": "恶性"})
+    client.put(f"/api/attempts/{aid}/answers/{q2}", json={"answer_text": "良性"})
+    r = client.post(f"/api/attempts/{aid}/submit")
+    assert r.status_code == 409
+    client.post(lock.format(q1), json={"answer_text": "恶性"})
+    client.post(lock.format(q2), json={"answer_text": "良性"})
+    assert client.post(f"/api/attempts/{aid}/submit").status_code == 200
+
+
+def test_lock_endpoint_refuses_ai_questions(client: TestClient, teaching: None) -> None:
+    _, questions = _setup(client, arm="g4_ai500")
+    attempt = _start(client)
+    qid = questions[0]["id"]
+    r = client.post(
+        f"/api/teach/attempts/{attempt['id']}/questions/{qid}/lock",
+        json={"answer_text": "良性"},
+    )
+    assert r.status_code == 409
+    # 有 AI 的题：查看 AI 即提交首答
+    client.put(f"/api/attempts/{attempt['id']}/answers/{qid}", json={"answer_text": "良性"})
+    client.post(f"/api/teach/attempts/{attempt['id']}/questions/{qid}/ai")
+    snap = client.get(f"/api/attempts/{attempt['id']}").json()["answers"]
+    assert next(a for a in snap if a["question_id"] == qid)["first_locked"] is True
+
+
+def test_admin_can_override_group_and_rejects_unknown(client: TestClient, teaching: None) -> None:
+    admin = TestClient(client.app)
+    _make_user(admin, "grp_admin", ROLE_ADMIN)
+    _login(admin, "grp_admin")
+    uid = _make_user(TestClient(client.app), "grp_doc")
+    assert admin.patch(f"/api/admin/users/{uid}", json={"trial_arm": "g3_ai300"}).status_code == 200
+    assert _arm_of("grp_doc") == "g3_ai300"
+    assert admin.patch(f"/api/admin/users/{uid}", json={"trial_arm": "full_100"}).status_code == 400
+
+
+def test_new_ux_navigation_lightbox_and_admin_matrix_assets() -> None:
+    from pathlib import Path
+
+    web = Path(__file__).parents[1] / "web"
+    quiz_html = (web / "teach_quiz.html").read_text(encoding="utf-8")
+    quiz_js = (web / "js" / "quiz.js").read_text(encoding="utf-8")
+    lightbox_js = (web / "js" / "lightbox.js").read_text(encoding="utf-8")
+    ai_panel_js = (web / "js" / "ai_panel.js").read_text(encoding="utf-8")
+    admin_html = (web / "admin.html").read_text(encoding="utf-8")
+    admin_js = (web / "js" / "admin.js").read_text(encoding="utf-8")
+    detail_js = (web / "js" / "admin_attempt_detail.js").read_text(encoding="utf-8")
+    charts_js = (web / "js" / "admin_charts.js").read_text(encoding="utf-8")
+
+    assert "jump-first-pending-btn" in quiz_html
+    assert "lightbox-prev-btn" in quiz_html
+    assert "lightbox-next-btn" in quiz_html
+    assert "jumpToFirstPending" in quiz_js
+    assert "ArrowLeft" in lightbox_js
+    assert "questionById.get(questionId)?.ai_available" in ai_panel_js
+    # 教学站：终答在主选项区选、AI 栏不再有“不采纳理由”输入框
+    assert "inlineDecision" in ai_panel_js
+    assert "ai-reason-input" not in ai_panel_js
+    assert "lock_first_answer" in quiz_js
+    assert "f-query" in admin_html
+    assert "m-trial-arm" in admin_html
+    assert "syncUrlState" in admin_js
+    assert "attempt-thumb-btn" in detail_js
+    assert "ai_disagree_reason" in detail_js
+    assert "decision-matrix-grid" in charts_js

@@ -8,7 +8,17 @@ from sqlalchemy.orm import Session
 
 from app.auth import require_role
 from app.db import get_db
-from app.models import ALL_ROLES, CAREER_OTHER, ROLE_ADMIN, Answer, Attempt, Question, Task, User
+from app.models import (
+    ALL_ROLES,
+    ALL_TRIAL_ARMS,
+    CAREER_OTHER,
+    ROLE_ADMIN,
+    Answer,
+    Attempt,
+    Question,
+    Task,
+    User,
+)
 from app.routers.admin_attempts import admin_attempts_router
 from app.schemas import UserAdminUpdate, UserPublic
 from app.schemas_admin import AdminUserSummary
@@ -36,6 +46,7 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserSummary]:
             license_years=user.license_years,
             profile_complete=user.profile_complete,
             role=user.role,
+            trial_arm=user.trial_arm,
             is_active=user.is_active,
             created_at=user.created_at,
             submitted_attempts=metrics_by_user_id[user.id].submitted_attempts,
@@ -76,6 +87,17 @@ def update_user(
         if user.id == actor.id and payload.role != ROLE_ADMIN:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能把自己降级")
         user.role = payload.role
+
+    if payload.trial_arm is not None:
+        cleaned_arm = payload.trial_arm.strip()
+        if not cleaned_arm:
+            user.trial_arm = None
+        else:
+            if cleaned_arm not in ALL_TRIAL_ARMS:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST, f"无效实验分组：{payload.trial_arm}"
+                )
+            user.trial_arm = cleaned_arm
 
     if payload.is_active is not None:
         if user.id == actor.id and not payload.is_active:

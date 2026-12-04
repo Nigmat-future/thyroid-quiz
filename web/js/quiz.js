@@ -2,13 +2,17 @@
 import { apiGet, apiPost, apiPut, apiKeepalive } from "./api.js";
 import {
   clearAttemptStore,
+  downloadAttemptBackup,
   hasSeenQuizIntro,
+  loadAiSuggestionCache,
   loadAttemptStore,
   markQuizIntroSeen,
+  saveAiSuggestionCache,
   saveAttemptStore,
 } from "./attempt_store.js";
 import { preloadUpcomingQuestionImages } from "./image_preload.js?v=20260901a";
-import { createLightbox } from "./lightbox.js?v=20260901a";
+import { createLightbox } from "./lightbox.js?v=20261128a";
+import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261128f";
 import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
@@ -18,7 +22,7 @@ const attemptId = Number(location.pathname.split("/").filter(Boolean).pop() || 0
 let attempt = null;
 let currentUser = null;
 let optionsForDisplay = [];
-let answersMap = new Map(); // q_id -> { answer_text, note, review_flag, time_spent_seconds, dirty }
+let answersMap = new Map();
 let currentIdx = 0;
 let saveQueue = null;
 let autoAdvanceTimer = null;
@@ -38,6 +42,12 @@ let resolvingSession = false;
 let ignoreOptionClicksUntil = 0;
 let queueState = "idle";
 let queueRetryMs = 0;
+let aiPanel = null;
+let flowAction = null;
+let navFilter = "all"; // all | todo | awaiting | review
+// 教学站：每题首答“提交”后锁定（服务端下发 lock_first_answer）；研究站保持原行为
+let LOCK_MODE = false;
+let locking = false;
 
 const SAVE_DEBOUNCE_MS = 600;
 const AUTO_ADVANCE_MS = 420;
@@ -45,6 +55,7 @@ const HEARTBEAT_MS = 15000;
 const IDLE_PAUSE_MS = 120000;
 const MAX_QUESTION_SECONDS = 1800;
 const MAX_INCREMENT_SECONDS = 180;
+const KEEPALIVE_BYTE_BUDGET = 49152; // 48 KiB，低于浏览器 fetch keepalive 64 KiB 上限
 const IMAGE_FEEDBACK = {
   unclear: "unclear",
   incorrect: "incorrect",
@@ -77,6 +88,11 @@ function ensureAnswer(questionId) {
       image_feedback: "",
       review_flag: false,
       time_spent_seconds: 0,
+      ai_disagree_reason: "",
+      pre_ai_answer_text: null,
+      ai_revealed: false,
+      ai_final_confirmed: false,
+      first_locked: false,
       dirty: false,
       rev: 0,
     });
@@ -140,8 +156,8 @@ function setSaveState(label, kind = "muted") {
 }
 
 function formatSavedTime(date) {
-  if (!date) return "尚未在本页保存";
-  return `已保存于 ${date.toLocaleTimeString("zh-CN", { hour12: false })}`;
+  if (!date) return "已启用本机防丢";
+  return `云端同步于 ${date.toLocaleTimeString("zh-CN", { hour12: false })}`;
 }
 
 function dirtyAnswerCount() {
@@ -169,24 +185,29 @@ function persistLocal() {
       image_feedback: cur.image_feedback || "",
       review_flag: Boolean(cur.review_flag),
       time_spent_seconds: Math.max(0, cur.time_spent_seconds || 0),
+      ai_disagree_reason: cur.ai_disagree_reason || "",
       dirty: Boolean(cur.dirty),
     };
   }
-  return saveAttemptStore(attempt.id, { currentIdx, answers });
+  const pendingFinal = aiPanel ? aiPanel.exportPendingFinals() : {};
+  return saveAttemptStore(attempt.id, { currentIdx, answers, pendingFinal });
 }
 
-function mergeLocalBackup() {
-  const store = loadAttemptStore(attempt.id);
+function mergeLocalBackup(store) {
   if (!store?.answers) return store;
   for (const q of attempt.questions) {
     const local = store.answers[String(q.id)];
     if (!local || !local.dirty) continue;
     const cur = ensureAnswer(q.id);
-    cur.answer_text = local.answer_text || "";
-    cur.note = local.note || "";
-    cur.image_feedback = local.image_feedback || "";
+    // 如果服务端已锁定首答，不再覆盖 answer_text，但保留本地备注/复查标记
+    if (!cur.ai_revealed && !cur.first_locked) {
+      cur.answer_text = local.answer_text || cur.answer_text || "";
+    }
+    cur.note = local.note ?? cur.note ?? "";
+    cur.image_feedback = local.image_feedback ?? cur.image_feedback ?? "";
     cur.review_flag = Boolean(local.review_flag);
     cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, local.time_spent_seconds || 0);
+    cur.ai_disagree_reason = local.ai_disagree_reason || cur.ai_disagree_reason || "";
     markDirty(cur);
   }
   return store;
@@ -197,8 +218,8 @@ function resumeIndex(store) {
   if (Number.isInteger(stored) && stored >= 0 && stored < attempt.questions.length) {
     return stored;
   }
-  const firstUnanswered = attempt.questions.findIndex((q) => !ensureAnswer(q.id).answer_text);
-  return firstUnanswered >= 0 ? firstUnanswered : 0;
+  const firstIncomplete = attempt.questions.findIndex((q) => !isQuestionComplete(q));
+  return firstIncomplete >= 0 ? firstIncomplete : 0;
 }
 
 function setNetworkState(offline) {
@@ -207,9 +228,9 @@ function setNetworkState(offline) {
   if (!state) return;
   state.classList.toggle("hidden", !offline);
   state.textContent = offline
-    ? "当前处于离线状态，答案已保存在本机，联网后自动重试同步。"
+    ? "当前处于离线状态：你的每题答案与备注均已安全保存在本机，恢复网络后将自动同步。"
     : "";
-  if (offline) setSaveState("离线待同步", "error");
+  if (offline) setSaveState("离线（本机已存）", "error");
 }
 
 function answerHasSavedContent(ans) {
@@ -256,6 +277,9 @@ async function load() {
     return;
   }
 
+  LOCK_MODE = Boolean(attempt.lock_first_answer);
+  document.body.classList.toggle("lock-flow", LOCK_MODE);
+
   if (!attempt.questions.length) {
     document.querySelector("main").innerHTML = `<section class="panel"><h2>该任务暂无图像</h2><a class="btn" href="/">返回首页</a></section>`;
     return;
@@ -275,15 +299,22 @@ async function load() {
       image_feedback: a.image_feedback || "",
       review_flag: Boolean(a.review_flag),
       time_spent_seconds: Math.max(0, a.time_spent_seconds || 0),
+      ai_disagree_reason: a.ai_disagree_reason || "",
+      pre_ai_answer_text: a.pre_ai_answer_text ?? null,
+      ai_revealed: Boolean(a.ai_revealed),
+      ai_final_confirmed: Boolean(a.ai_final_confirmed),
+      first_locked: Boolean(a.first_locked),
       dirty: false,
       rev: 0,
     });
   }
 
+  const storedBackup = loadAttemptStore(attempt.id);
   saveQueue = createQuizSaveQueue();
-  const store = mergeLocalBackup();
+  initAiPanel(storedBackup);
+  const store = mergeLocalBackup(storedBackup);
   $("task-name").textContent = attempt.task_name;
-  $("task-eyebrow").textContent = `图像判读中 · ${attempt.task_code}`;
+  $("task-eyebrow").textContent = `批次 ${(attempt.batch_index || 0) + 1} / ${attempt.batch_total || 1} · ${attempt.task_code}`;
   $("total-count").textContent = String(attempt.questions.length);
   $("batch-label").textContent = `${(attempt.batch_index || 0) + 1} / ${attempt.batch_total || 1}`;
   $("quiz-shell").hidden = false;
@@ -298,6 +329,302 @@ async function load() {
   if (dirtyAnswerCount() > 0 && !isOffline) {
     flushAllDirty().catch(() => {});
   }
+}
+
+function initAiPanel(storedBackup) {
+  const root = $("ai-panel-body");
+  if (!root) return;
+  const mode = attempt.mode || "independent";
+  if ($("mode-chip")) {
+    let chip = MODE_LABELS[mode] || mode;
+    if (attempt.phase === "test") chip = "测试批次 · 独立判读";
+    else if (attempt.phase === "training") {
+      chip = mode === "independent" ? "训练批次 · 独立判读" : "训练批次 · 本批含 AI";
+    }
+    $("mode-chip").textContent = chip;
+  }
+  $("quiz-shell")?.classList.toggle("no-ai", mode === "independent");
+  $("quiz-shell")?.classList.add(`mode-${mode}`);
+  aiPanel = createAiPanel({
+    root,
+    inlineRoot: $("ai-inline"),
+    stepperInlineRoot: $("inline-stepper"),
+    onFlowChange: syncFlow,
+    getNextStep: wrapUpStep,
+    attempt,
+    getAnswer: ensureAnswer,
+    flush: flushAllDirty,
+    setAnswer: (value) => chooseAnswer(value, { force: true }),
+    initialCache: loadAiSuggestionCache(attempt.id),
+    onCacheSuggestion: (qid, suggestion) => saveAiSuggestionCache(attempt.id, qid, suggestion),
+    initialPendingFinal: storedBackup?.pendingFinal || {},
+    onPendingFinalChange: () => persistLocal(),
+    onLockChange: () => {
+      if (LOCK_MODE) renderOptions(currentQuestion());
+      else syncAnswerLock();
+      renderNav();
+      syncFlow();
+    },
+    onServerAnswer: applyFinalAnswer,
+    inlineDecision: LOCK_MODE,
+  });
+}
+
+function isAiQuestion(q) {
+  return Boolean(q?.ai_available) && aiPanel?.mode === "ai_review";
+}
+
+function isFirstLocked(q) {
+  const a = ensureAnswer(q.id);
+  if (LOCK_MODE) return Boolean(a.first_locked || a.ai_revealed);
+  return Boolean(aiPanel?.isAnswerLocked(q.id));
+}
+
+// 教学站：看过 AI、尚未确认终答——此时主选项区用来选终答
+function awaitingFinalPick(q) {
+  const a = ensureAnswer(q.id);
+  return LOCK_MODE && isAiQuestion(q) && a.ai_revealed && !a.ai_final_confirmed;
+}
+
+// 教学站：“确定不是癌”拆成“确定 / 不是癌”两段，窄屏底部五列按钮里分两行显示，宽屏仍是一行
+function optionLabelHtml(opt) {
+  const m = /^(确定|倾向)(.+)$/.exec(opt);
+  return m ? `<span class="ol-a">${escapeHtml(m[1])}</span><span class="ol-b">${escapeHtml(m[2])}</span>` : escapeHtml(opt);
+}
+
+function renderOptions(q) {
+  const cur = ensureAnswer(q.id);
+  const suggestion = LOCK_MODE ? aiPanel?.revealedSuggestionOf(q.id) : null;
+  const first = cur.pre_ai_answer_text || (cur.ai_revealed ? cur.answer_text : "");
+  let selectedValue;
+  if (awaitingFinalPick(q)) selectedValue = aiPanel.pendingFinalOf(q.id);
+  else if (LOCK_MODE) selectedValue = cur.answer_text;
+  else selectedValue = cur.ai_revealed && cur.pre_ai_answer_text ? cur.pre_ai_answer_text : cur.answer_text;
+  const optsEl = $("answer-options");
+  optsEl.innerHTML = optionsForDisplay.map((opt, i) => {
+    const tags = [];
+    if (suggestion) {
+      if (first && opt === first) tags.push(`<span class="option-tag tag-first">首答</span>`);
+      if (opt === suggestion.suggested_label) tags.push(`<span class="option-tag tag-ai">AI</span>`);
+    }
+    return `
+    <label class="option-pill scale-option ${selectedValue === opt ? "selected" : ""}">
+      <input type="radio" name="answer" value="${escapeHtml(opt)}" ${selectedValue === opt ? "checked" : ""}>
+      <span class="option-key">${i + 1}</span>
+      <span class="option-label">${LOCK_MODE ? optionLabelHtml(opt) : escapeHtml(opt)}</span>${tags.length ? `<span class="option-tags">${tags.join("")}</span>` : ""}
+    </label>`;
+  }).join("");
+  optsEl.querySelectorAll("input[name=answer]").forEach((inp) => {
+    inp.addEventListener("change", (e) => chooseAnswer(e.target.value));
+  });
+  syncAnswerLock();
+}
+
+function nextIncompleteIndex(from) {
+  const n = attempt.questions.length;
+  for (let k = 1; k <= n; k += 1) {
+    const i = (from + k) % n;
+    if (!isQuestionComplete(attempt.questions[i])) return i;
+  }
+  return -1;
+}
+
+// 本题锁定/定稿后：自动进入下一道未完成的题；全部完成则停在本题，主按钮变为“交卷”
+function advanceAfterCommit() {
+  const idx = nextIncompleteIndex(currentIdx);
+  if (idx >= 0 && idx !== currentIdx) {
+    ignoreOptionClicksUntil = Date.now() + 350;
+    goTo(idx);
+  } else {
+    renderQuestion(currentIdx);
+  }
+}
+
+async function lockCurrentAnswer() {
+  const q = currentQuestion();
+  const ans = ensureAnswer(q.id);
+  if (locking || !ans.answer_text || ans.first_locked) return;
+  locking = true;
+  syncFlow();
+  try {
+    const snap = await apiPost(
+      `/api/teach/attempts/${attempt.id}/questions/${q.id}/lock`,
+      { answer_text: ans.answer_text },
+    );
+    ans.first_locked = Boolean(snap.first_locked);
+    ans.answer_text = snap.answer_text || ans.answer_text;
+    persistLocal();
+    locking = false;
+    setQuizFeedback("");
+    if (currentQuestion().id === q.id) {
+      accrueCurrentTime();
+      advanceAfterCommit();
+    } else {
+      renderNav();
+      syncFlow();
+    }
+  } catch (e) {
+    locking = false;
+    if (e.status === 401) {
+      openSessionModal();
+      setQuizFeedback("登录已过期，请重新登录后再锁定本题。", "error");
+    } else {
+      setQuizFeedback(`锁定失败：${e.message || "请检查网络后重试"}`, "error");
+    }
+    syncFlow();
+  }
+}
+
+function syncAnswerLock() {
+  const q = currentQuestion();
+  if (LOCK_MODE) {
+    syncAnswerLockTeaching(q);
+    return;
+  }
+  const locked = Boolean(aiPanel?.isAnswerLocked(q.id));
+  const optsEl = $("answer-options");
+  optsEl.classList.toggle("locked", locked);
+  optsEl.querySelectorAll("input[name=answer]").forEach((inp) => { inp.disabled = locked; });
+  $("answer-locked-pill")?.classList.toggle("hidden", !locked);
+  const heading = $("answer-heading");
+  if (heading && aiPanel?.mode === "ai_review") {
+    const ans = ensureAnswer(q.id);
+    if (ans.ai_final_confirmed) {
+      heading.textContent = "本题已完成复核定稿";
+    } else if (locked) {
+      heading.textContent = "AI 前首答已锁定（请在 AI 栏完成复核定稿）";
+    } else {
+      heading.textContent = "第 1 步：请独立观察涂片并选择首答等级";
+    }
+  }
+}
+
+function syncAnswerLockTeaching(q) {
+  const ans = ensureAnswer(q.id);
+  const optsEl = $("answer-options");
+  const picking = awaitingFinalPick(q);
+  const locked = isFirstLocked(q) && !picking;
+  optsEl.classList.toggle("locked", locked);
+  optsEl.classList.toggle("final-pick", picking);
+  optsEl.querySelectorAll("input[name=answer]").forEach((inp) => { inp.disabled = locked; });
+  let heading;
+  let pill = "";
+  if (isAiQuestion(q)) {
+    if (ans.ai_final_confirmed) {
+      heading = "本题已定稿";
+      pill = "终答已确认，不可修改";
+    } else if (picking) {
+      heading = "第 3 步：结合 AI 解析，选择你的终答（可维持首答）";
+      pill = "首答已锁定";
+    } else {
+      heading = "第 1 步：独立观察涂片，选择首答（锁定后显示 AI 解析）";
+    }
+  } else if (ans.first_locked) {
+    heading = "本题已锁定";
+    pill = "已锁定，不可修改";
+  } else {
+    heading = "请选择与图像特征最一致的判读等级";
+  }
+  if ($("answer-heading")) $("answer-heading").textContent = heading;
+  const pillEl = $("answer-locked-pill");
+  if (pillEl) {
+    pillEl.textContent = pill;
+    pillEl.classList.toggle("hidden", !pill);
+  }
+}
+
+function applyFinalAnswer(snapshot) {
+  const ans = ensureAnswer(snapshot.question_id);
+  ans.answer_text = snapshot.answer_text || "";
+  ans.pre_ai_answer_text = snapshot.pre_ai_answer_text ?? null;
+  ans.ai_revealed = true;
+  ans.ai_final_confirmed = Boolean(snapshot.ai_final_confirmed);
+  ans.first_locked = true;
+  persistLocal();
+  if (currentQuestion().id === snapshot.question_id) {
+    accrueCurrentTime();
+    if (LOCK_MODE) advanceAfterCommit();
+    else renderQuestion(currentIdx);
+  } else {
+    renderNav();
+    syncFlow();
+  }
+}
+
+function isQuestionComplete(q) {
+  const a = ensureAnswer(q.id);
+  if (LOCK_MODE) {
+    return isAiQuestion(q) ? Boolean(a.ai_final_confirmed) : Boolean(a.first_locked && a.answer_text);
+  }
+  return Boolean(a.answer_text) && !aiPanel?.isAwaitingFinal(q.id);
+}
+
+function completedCount() {
+  return attempt.questions.filter(isQuestionComplete).length;
+}
+
+function wrapUpStep() {
+  const total = attempt.questions.length;
+  const incomplete = [];
+  attempt.questions.forEach((q, i) => {
+    if (!isQuestionComplete(q)) incomplete.push(i);
+  });
+  if (!incomplete.length) {
+    return {
+      label: LOCK_MODE ? "交卷 · 结束本批" : "提交本次评估",
+      hint: `全部 ${total} 题已完成`,
+      action: openSubmitReview,
+    };
+  }
+  if (currentIdx < total - 1) {
+    return {
+      label: LOCK_MODE ? "下一题 ↵" : "下一题",
+      hint: `本题已完成 · 还有 ${incomplete.length} 题未完成`,
+      action: () => goTo(currentIdx + 1),
+    };
+  }
+  return {
+    label: `去完成剩下的 ${incomplete.length} 题`,
+    hint: "已到最后一题，前面还有题目未完成",
+    action: () => goTo(incomplete[0]),
+  };
+}
+
+function syncFlow() {
+  const btn = $("flow-btn");
+  if (!btn || !attempt || !attempt.questions.length) return;
+  const q = currentQuestion();
+  let step = aiPanel?.pendingStep(q) || null;
+  if (!step && LOCK_MODE && !isAiQuestion(q)) {
+    const a = ensureAnswer(q.id);
+    if (locking) {
+      step = { label: "正在锁定…", hint: "", disabled: true };
+    } else if (!a.answer_text) {
+      step = { label: "请先选择判读等级", hint: "选好后按 Enter 或点此锁定本题", disabled: true };
+    } else if (!a.first_locked) {
+      step = {
+        label: "锁定本题 · 下一题 ↵",
+        hint: `已选「${a.answer_text}」· 锁定后不可修改`,
+        action: lockCurrentAnswer,
+      };
+    }
+  }
+  if (!step) {
+    step = ensureAnswer(q.id).answer_text
+      ? wrapUpStep()
+      : {
+        label: "请先选择判读等级",
+        hint: aiPanel?.mode === "ai_assist"
+          ? "可以参考 AI 的建议，再选与图像最一致的一档"
+          : "点选与图像特征最一致的一档",
+        disabled: true,
+      };
+  }
+  flowAction = step.disabled ? null : step.action || null;
+  btn.textContent = step.label;
+  btn.disabled = Boolean(step.disabled);
+  btn.classList.toggle("flow-ai", Boolean(step.ai));
+  if ($("flow-hint")) $("flow-hint").textContent = step.hint || "";
 }
 
 function answeredCount() {
@@ -328,18 +655,106 @@ function setUnansweredHighlight(on) {
   renderNav();
 }
 
+function navButtonTeaching(q, i) {
+  const a = ensureAnswer(q.id);
+  const cls = ["nav-pill"];
+  const complete = isQuestionComplete(q);
+  if (i === currentIdx) cls.push("active");
+  const states = [];
+  if (complete) {
+    cls.push("answered");
+    states.push("已锁定");
+  } else if (a.answer_text) {
+    cls.push("awaiting-final");
+    states.push(isAiQuestion(q) && a.ai_revealed ? "待确认终答" : "已选未锁定");
+  } else {
+    if (highlightUnanswered) cls.push("unanswered-alert");
+    states.push("未作答");
+  }
+  if (a.review_flag) {
+    cls.push("reviewed");
+    states.push("待复查");
+  }
+  const current = i === currentIdx ? ` aria-current="true"` : "";
+  return `<button class="${cls.join(" ")}" data-idx="${i}"${current} title="第 ${questionLabel(q, i)} 题 · ${states.join(" · ")}">${questionLabel(q, i)}</button>`;
+}
+
 function navButton(q, i) {
+  if (LOCK_MODE) return navButtonTeaching(q, i);
   const a = ensureAnswer(q.id);
   const cls = ["nav-pill"];
   if (i === currentIdx) cls.push("active");
   if (a.answer_text) cls.push("answered");
   else if (highlightUnanswered) cls.push("unanswered-alert");
   if (a.review_flag) cls.push("reviewed");
-  return `<button class="${cls.join(" ")}" data-idx="${i}" title="第 ${questionLabel(q, i)} 题">${questionLabel(q, i)}</button>`;
+  const states = [];
+  if (aiPanel?.isAwaitingFinal(q.id)) {
+    cls.push("awaiting-final");
+    states.push("待确认最终判读");
+  } else {
+    states.push(a.answer_text ? "已作答" : "未作答");
+  }
+  if (a.review_flag) states.push("待复查");
+  const current = i === currentIdx ? ` aria-current="true"` : "";
+  return `<button class="${cls.join(" ")}" data-idx="${i}"${current} title="第 ${questionLabel(q, i)} 题 · ${states.join(" · ")}">${questionLabel(q, i)}</button>`;
+}
+
+function matchesNavFilter(q) {
+  if (navFilter === "todo") return !isQuestionComplete(q);
+  if (navFilter === "awaiting") {
+    return LOCK_MODE
+      ? Boolean(ensureAnswer(q.id).answer_text) && !isQuestionComplete(q)
+      : Boolean(aiPanel?.isAwaitingFinal(q.id));
+  }
+  if (navFilter === "review") return Boolean(ensureAnswer(q.id).review_flag);
+  return true;
+}
+
+function renderNavCounts() {
+  const total = attempt.questions.length;
+  const ans = completedCount();
+  if ($("nav-toggle-count")) $("nav-toggle-count").textContent = `${ans} / ${total}`;
+  $("answered-count").textContent = String(ans);
+  $("review-count").textContent = String(reviewCount());
+  $("progress-label").textContent = `${ans} / ${total}`;
+  $("progress-caption").textContent = `已评估 ${ans} / ${total}`;
+  $("progress-fill").style.width = total ? `${(ans / total) * 100}%` : "0%";
+  if ($("rail-count")) $("rail-count").textContent = `${ans}/${total}`;
+  if ($("rail-fill")) $("rail-fill").style.height = total ? `${(ans / total) * 100}%` : "0%";
+  syncSubmitButton(total - ans);
+}
+
+// 教学站：没做完不能交卷，按钮直接写明还剩几题，避免和单题“锁定”按钮混淆
+function syncSubmitButton(remaining) {
+  if (!LOCK_MODE || isSubmitting) return;
+  const label = remaining > 0 ? `交卷（还剩 ${remaining} 题）` : "交卷 · 结束本批";
+  [$("submit-btn"), ...document.querySelectorAll('[data-proxy="submit-btn"]')].forEach((btn) => {
+    if (!btn) return;
+    btn.textContent = label;
+    btn.disabled = remaining > 0;
+    btn.title = remaining > 0 ? "本批全部题目锁定后才能交卷" : "交卷后本批归档，不能再修改";
+  });
 }
 
 function renderNav() {
   const nav = $("question-nav");
+  if (nav.dataset.layout === "grid") {
+    const filtered = attempt.questions
+      .map((q, i) => [q, i])
+      .filter(([q]) => matchesNavFilter(q));
+    nav.innerHTML = filtered.length
+      ? `<div class="nav-grid">${filtered.map(([q, i]) => navButton(q, i)).join("")}</div>`
+      : `<p class="nav-empty-filter">当前筛选下没有题目。</p>`;
+    nav.querySelectorAll("button[data-idx]").forEach((b) => {
+      b.addEventListener("click", () => goTo(Number(b.dataset.idx)));
+    });
+    const active = nav.querySelector(".nav-pill.active");
+    if (active && nav.scrollHeight > nav.clientHeight) {
+      nav.scrollTop = active.offsetTop - (nav.clientHeight - active.offsetHeight) / 2;
+    }
+    renderNavCounts();
+    return;
+  }
   const review = [];
   const todo = [];
   const done = [];
@@ -370,14 +785,7 @@ function renderNav() {
     b.addEventListener("click", () => goTo(Number(b.dataset.idx)));
   });
 
-  const total = attempt.questions.length;
-  const ans = answeredCount();
-  const rev = reviewCount();
-  $("answered-count").textContent = String(ans);
-  $("review-count").textContent = String(rev);
-  $("progress-label").textContent = `${ans} / ${total}`;
-  $("progress-caption").textContent = `已评估 ${ans} / ${total}`;
-  $("progress-fill").style.width = total ? `${(ans / total) * 100}%` : "0%";
+  renderNavCounts();
 }
 
 function setImageError(on) {
@@ -413,28 +821,20 @@ function renderQuestion(idx) {
   $("meta-order").textContent = String(q.order_index + 1);
   $("meta-batch-pos").textContent = `${questionLabel(q, idx)} / ${attempt.questions.length}`;
   showQuestionImage(q.image_url);
-  $("note-input").value = cur.note || "";
+  const noteInput = $("note-input"); // 教学站已去掉备注框，研究站保留
+  if (noteInput) noteInput.value = cur.note || "";
   $("review-toggle").classList.toggle("is-on", Boolean(cur.review_flag));
   $("review-toggle").setAttribute("aria-pressed", cur.review_flag ? "true" : "false");
   $("review-toggle").textContent = cur.review_flag ? "已标记复查" : "标记复查";
   renderImageFeedback(cur.image_feedback || "");
   refreshSaveState();
+  aiPanel?.show(q);
+  renderOptions(q);
 
-  const optsEl = $("answer-options");
-  optsEl.innerHTML = optionsForDisplay.map((opt, i) => `
-    <label class="option-pill scale-option ${cur.answer_text === opt ? "selected" : ""}">
-      <input type="radio" name="answer" value="${escapeHtml(opt)}" ${cur.answer_text === opt ? "checked" : ""}>
-      <span class="option-key">${i + 1}</span>
-      <span>${escapeHtml(opt)}</span>
-    </label>`).join("");
-  optsEl.querySelectorAll("input[name=answer]").forEach((inp) => {
-    inp.addEventListener("change", (e) => chooseAnswer(e.target.value));
-  });
-
-  $("note-input").oninput = () => {
+  if (noteInput) noteInput.oninput = () => {
     cancelAutoAdvance();
     const ans = ensureAnswer(q.id);
-    ans.note = $("note-input").value;
+    ans.note = noteInput.value;
     markDirty(ans);
     persistLocal();
     scheduleSave();
@@ -443,6 +843,7 @@ function renderQuestion(idx) {
   $("prev-btn").disabled = idx === 0;
   $("next-btn").disabled = idx === attempt.questions.length - 1;
   renderNav();
+  syncFlow();
   updateTimeLabel();
   if (timeTicker) clearInterval(timeTicker);
   timeTicker = setInterval(updateTimeLabel, 1000);
@@ -462,7 +863,7 @@ function scheduleAutoAdvance() {
   const delay = prefersReducedMotion() ? 0 : AUTO_ADVANCE_MS;
   autoAdvanceTimer = setTimeout(() => {
     autoAdvanceTimer = null;
-    if (document.activeElement === $("note-input")) return;
+    if ($("note-input") && document.activeElement === $("note-input")) return;
     if (!$("submit-modal").classList.contains("hidden")) return;
     if (!$("lightbox").classList.contains("hidden")) return;
     ignoreOptionClicksUntil = Date.now() + 450;
@@ -470,9 +871,22 @@ function scheduleAutoAdvance() {
   }, delay);
 }
 
-function chooseAnswer(value) {
-  if (Date.now() < ignoreOptionClicksUntil) return;
+function chooseAnswer(value, { force = false } = {}) {
+  if (!force && Date.now() < ignoreOptionClicksUntil) return;
   const q = currentQuestion();
+  if (LOCK_MODE) {
+    if (awaitingFinalPick(q)) {
+      aiPanel.selectFinalByOption(value);
+      renderOptions(q);
+      syncFlow();
+      return;
+    }
+    if (isFirstLocked(q)) {
+      renderOptions(q);
+      return;
+    }
+  }
+  if (aiPanel?.isAnswerLocked(q.id)) return;
   const ans = ensureAnswer(q.id);
   const firstAnswer = !ans.answer_text;
   ans.answer_text = value;
@@ -487,18 +901,30 @@ function chooseAnswer(value) {
     inp.checked = selected;
     p.classList.toggle("selected", selected);
   });
-  scheduleSave();   // 状态由队列统一驱动；这里还没开始发请求
+  scheduleSave();
   if (highlightUnanswered && answeredCount() === attempt.questions.length) {
     setUnansweredHighlight(false);
     setQuizFeedback("");
   }
   renderNav();
-  if (firstAnswer) scheduleAutoAdvance();
+  aiPanel?.refresh();
+  syncFlow();
+  if (firstAnswer && !aiPanel?.keepsReaderOnQuestion && !LOCK_MODE) scheduleAutoAdvance();
 }
 
 function chooseAnswerByIndex(idx) {
   if (idx < 0 || idx >= optionsForDisplay.length) return;
-  chooseAnswer(optionsForDisplay[idx]);
+  const label = optionsForDisplay[idx];
+  const q = currentQuestion();
+  if (LOCK_MODE) {
+    chooseAnswer(label);
+    return;
+  }
+  if (aiPanel?.isAnswerLocked(q.id)) {
+    aiPanel.selectFinalByOption(label);
+    return;
+  }
+  chooseAnswer(label);
 }
 
 function toggleReview() {
@@ -511,7 +937,7 @@ function toggleReview() {
   $("review-toggle").classList.toggle("is-on", ans.review_flag);
   $("review-toggle").setAttribute("aria-pressed", ans.review_flag ? "true" : "false");
   $("review-toggle").textContent = ans.review_flag ? "已标记复查" : "标记复查";
-  scheduleSave();   // 状态由队列统一驱动；这里还没开始发请求
+  scheduleSave();
   renderNav();
 }
 
@@ -532,7 +958,7 @@ function toggleImageFeedback(value) {
   markDirty(ans);
   persistLocal();
   renderImageFeedback(ans.image_feedback);
-  scheduleSave();   // 状态由队列统一驱动；这里还没开始发请求
+  scheduleSave();
 }
 
 function collectDirtyBatch() {
@@ -543,14 +969,16 @@ function collectDirtyBatch() {
     const cur = ensureAnswer(q.id);
     if (!cur.dirty) continue;
     revs.set(q.id, cur.rev || 0);
-    items.push({
+    const item = {
       question_id: q.id,
       answer_text: cur.answer_text || "",
       note: cur.note || "",
       image_feedback: cur.image_feedback || "",
       review_flag: Boolean(cur.review_flag),
       time_spent_seconds: Math.max(0, Math.min(MAX_QUESTION_SECONDS, cur.time_spent_seconds || 0)),
-    });
+    };
+    if (aiPanel) item.ai_disagree_reason = cur.ai_disagree_reason || "";
+    items.push(item);
   }
   return { items, revs };
 }
@@ -558,35 +986,34 @@ function collectDirtyBatch() {
 function applySavedSnapshots(snapshots, batch) {
   for (const saved of snapshots || []) {
     const cur = ensureAnswer(saved.question_id);
-    // 本地在请求在途期间又改过这题 → 保留本地值，继续排队重发。
     if (batch && (cur.rev || 0) !== batch.revs.get(saved.question_id)) continue;
     cur.answer_text = saved.answer_text || "";
     cur.note = saved.note || "";
     cur.image_feedback = saved.image_feedback || "";
     cur.review_flag = Boolean(saved.review_flag);
     cur.time_spent_seconds = Math.max(cur.time_spent_seconds || 0, saved.time_spent_seconds || 0);
+    cur.ai_disagree_reason = saved.ai_disagree_reason || "";
+    cur.pre_ai_answer_text = saved.pre_ai_answer_text ?? null;
+    cur.ai_revealed = Boolean(saved.ai_revealed) || cur.ai_revealed;
+    cur.ai_final_confirmed = Boolean(saved.ai_final_confirmed) || cur.ai_final_confirmed;
+    cur.first_locked = Boolean(saved.first_locked) || cur.first_locked;
     cur.dirty = false;
   }
 }
 
-/**
- * 同步状态只有一个展示位，队列状态和「当前题是否已答」都想写它。
- * 规则：只要还有没同步的东西（离线 / 重试 / 待同步），全局状态优先 ——
- * 否则断网时切到一道已答的题会显示「已保存」，把没同步的事实盖掉。
- */
 function refreshSaveState() {
   if (!attempt || !attempt.questions.length) return;
   const pending = dirtyAnswerCount();
   if (isOffline) {
-    setSaveState("离线待同步", "error");
+    setSaveState("离线（本机已存）", "error");
     return;
   }
   if (queueState === "retrying") {
-    setSaveState(`同步失败，${Math.round(queueRetryMs / 1000)} 秒后重试`, "error");
+    setSaveState(`同步重试中（${Math.round(queueRetryMs / 1000)}s）`, "error");
     return;
   }
   if (queueState === "saving") {
-    setSaveState("保存中...", "muted");
+    setSaveState("同步中...", "muted");
     return;
   }
   if (pending > 0) {
@@ -595,7 +1022,7 @@ function refreshSaveState() {
   }
   const cur = ensureAnswer(currentQuestion().id);
   const saved = answerHasSavedContent(cur);
-  setSaveState(saved ? "已保存" : "未保存", saved ? "success" : "muted");
+  setSaveState(saved ? "已同步" : "未作答", saved ? "success" : "muted");
 }
 
 function renderSaveQueueState(state, detail) {
@@ -612,10 +1039,7 @@ function renderSaveQueueState(state, detail) {
 }
 
 function handleSaveError(error) {
-  // 不重试的错误：把队列状态落回 idle，免得之后的 refreshSaveState
-  // 一直显示「保存中...」——那时候其实没有任何请求在跑。
   if (error?.status === 401) {
-    // 交给重新登录流程；登录成功后会主动 flush，这里不要再退避重试。
     queueState = "idle";
     openSessionModal();
     setSaveState("登录已过期", "error");
@@ -645,19 +1069,22 @@ function createQuizSaveQueue() {
   });
 }
 
-// 翻页不再等待网络。渲染立刻发生，保存进队列后台跑 —— 这是「卡」的主因修复点。
+// 翻页不阻塞在网络请求上：界面先渲染，同步由队列在后台完成。
 function goTo(idx) {
   if (idx < 0 || idx >= attempt.questions.length || idx === currentIdx) return false;
   cancelAutoAdvance();
   accrueCurrentTime();
   persistLocal();
   if (isOffline) {
-    setSaveState("离线待同步", "error");
+    setSaveState("离线（本机已存）", "error");
   } else {
     saveQueue?.flushNow().catch(() => {});
   }
   setQuizFeedback("");
   renderQuestion(idx);
+  if ($("ai-panel-body") && window.matchMedia?.("(max-width: 1000px)").matches) {
+    document.querySelector(".case-panel")?.scrollIntoView({ block: "start" });
+  }
   return true;
 }
 
@@ -667,12 +1094,6 @@ function scheduleSave() {
   saveQueue?.schedule();
 }
 
-/**
- * 阻塞式排空；只在提交前和会话恢复后用。
- *
- * flushNow 在有请求在途时会复用那一个 promise，而它可能不包含最新的改动，
- * 所以这里要循环到真的没有脏数据为止 —— 提交前必须确定全部落库。
- */
 async function flushAllDirty() {
   if (!attempt || !attempt.questions.length) return true;
   accrueCurrentTime();
@@ -695,13 +1116,34 @@ async function flushSave({ includeTime = false } = {}) {
   return flushAllDirty();
 }
 
+function boundedKeepaliveItems(items, priorityQuestionId) {
+  if (!items.length) return [];
+  const sorted = [...items].sort((a, b) => {
+    if (a.question_id === priorityQuestionId) return -1;
+    if (b.question_id === priorityQuestionId) return 1;
+    return 0;
+  });
+  const selected = [];
+  let bytes = 16;
+  for (const item of sorted) {
+    const chunkBytes = JSON.stringify(item).length + 2;
+    if (selected.length > 0 && bytes + chunkBytes > KEEPALIVE_BYTE_BUDGET) break;
+    selected.push(item);
+    bytes += chunkBytes;
+  }
+  return selected;
+}
+
 function persistOnLeave() {
   if (!attempt) return;
   accrueCurrentTime();
   persistLocal();
   const { items } = collectDirtyBatch();
   if (!items.length || isOffline) return;
-  apiKeepalive("PUT", `/api/attempts/${attempt.id}/answers`, { answers: items });
+  const bounded = boundedKeepaliveItems(items, currentQuestion()?.id);
+  if (bounded.length) {
+    apiKeepalive("PUT", `/api/attempts/${attempt.id}/answers`, { answers: bounded });
+  }
 }
 
 function pauseTimer() {
@@ -723,6 +1165,7 @@ function markUserActivity() {
 
 function isEditableTarget(target) {
   const tag = target?.tagName?.toLowerCase();
+  if (tag === "input" && ["radio", "checkbox"].includes(String(target.type).toLowerCase())) return false;
   return tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable;
 }
 
@@ -777,18 +1220,73 @@ function retryCurrentImage() {
   showQuestionImage(`${q.image_url}${glue}retry=${Date.now()}`);
 }
 
+function openCurrentLightbox() {
+  if (!$("image-error")?.classList.contains("hidden")) return;
+  const q = currentQuestion();
+  const pos = `第 ${currentIdx + 1}/${attempt.questions.length} 题`;
+  const aiSummary = aiPanel?.getRevealedSummary(q.id);
+  const caption = aiSummary
+    ? `${pos} · ThyroMentor 提示：${aiSummary.suggested_label}${aiSummary.features.length ? `（${aiSummary.features.join(" · ")}）` : ""}`
+    : `${pos} · 双击快速放大 2.4×，双指或滚轮自由缩放平移`;
+  lightbox.open(q.image_url, {
+    caption,
+    canPrev: currentIdx > 0,
+    canNext: currentIdx < attempt.questions.length - 1,
+  });
+}
+
+function jumpToFirstPending() {
+  if (!attempt?.questions?.length) return;
+  const pendingIdx = attempt.questions.findIndex((q) => !isQuestionComplete(q));
+  if (pendingIdx >= 0) {
+    goTo(pendingIdx);
+    if (document.body.classList.contains("sheet-open")) {
+      $("sheet-close")?.click();
+    }
+    return;
+  }
+  const reviewIdx = attempt.questions.findIndex((q) => Boolean(ensureAnswer(q.id).review_flag));
+  if (reviewIdx >= 0) {
+    goTo(reviewIdx);
+    if (document.body.classList.contains("sheet-open")) {
+      $("sheet-close")?.click();
+    }
+    setQuizFeedback("全部题目已完成，已定位到首道复查题。", "success");
+    return;
+  }
+  setQuizFeedback("本批全部题目已完成，可以直接点击提交。", "success");
+}
+
 function bindControls() {
   $("prev-btn").addEventListener("click", () => { goTo(currentIdx - 1); });
   $("next-btn").addEventListener("click", () => { goTo(currentIdx + 1); });
   $("save-btn").addEventListener("click", async () => {
     const saved = await flushSave({ includeTime: true });
-    if (!saved) setQuizFeedback("保存失败，请检查网络后重试。");
-    else setQuizFeedback("");
+    if (!saved) setQuizFeedback("保存失败，请检查网络后重试（答案已保存在本机）。");
+    else setQuizFeedback("已同步到服务器。", "success");
+  });
+  $("export-backup-btn")?.addEventListener("click", () => {
+    accrueCurrentTime();
+    persistLocal();
+    if (downloadAttemptBackup(attempt, ensureAnswer)) {
+      setQuizFeedback("已下载本批作答本地备份 JSON。", "success");
+    }
+  });
+  $("jump-first-pending-btn")?.addEventListener("click", jumpToFirstPending);
+  $("nav-filter-bar")?.querySelectorAll("[data-nav-filter]").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      navFilter = pill.dataset.navFilter || "all";
+      $("nav-filter-bar").querySelectorAll("[data-nav-filter]").forEach((b) => {
+        b.classList.toggle("active", b === pill);
+      });
+      renderNav();
+    });
   });
   $("review-toggle").addEventListener("click", toggleReview);
   $("feedback-unclear")?.addEventListener("click", () => toggleImageFeedback(IMAGE_FEEDBACK.unclear));
   $("feedback-incorrect")?.addEventListener("click", () => toggleImageFeedback(IMAGE_FEEDBACK.incorrect));
   $("submit-btn").addEventListener("click", openSubmitReview);
+  $("flow-btn")?.addEventListener("click", () => flowAction?.());
   $("submit-cancel-btn").addEventListener("click", closeSubmitReview);
   $("submit-confirm-btn").addEventListener("click", doSubmit);
   $("submit-modal").addEventListener("click", (e) => {
@@ -819,7 +1317,7 @@ function bindControls() {
     setImageError(false);
     preloadUpcomingQuestionImages(attempt.questions, currentIdx);
   });
-  $("note-input").addEventListener("focus", cancelAutoAdvance);
+  $("note-input")?.addEventListener("focus", cancelAutoAdvance);
 
   window.addEventListener("pagehide", persistOnLeave);
   window.addEventListener("beforeunload", persistOnLeave);
@@ -841,7 +1339,10 @@ function bindControls() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       pauseTimer();
-      persistOnLeave();
+      persistLocal();
+      if (!isOffline && dirtyAnswerCount() > 0) {
+        saveQueue?.flushNow().catch(() => {});
+      }
     } else {
       resumeTimer();
     }
@@ -867,7 +1368,7 @@ function bindControls() {
   document.addEventListener("keydown", (e) => {
     if (isEditableTarget(e.target) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (!$("lightbox").classList.contains("hidden")) {
-      if (e.key === "Escape") lightbox?.close();
+      if (e.key === "Escape" || e.key.toLowerCase() === "z") lightbox?.close();
       return;
     }
     if (!$("submit-modal").classList.contains("hidden")) {
@@ -882,6 +1383,19 @@ function bindControls() {
     if (/^[1-5]$/.test(e.key)) {
       e.preventDefault();
       chooseAnswerByIndex(Number(e.key) - 1);
+    } else if (e.key === "Enter" && e.target?.tagName?.toLowerCase() !== "button") {
+      if (aiPanel?.triggerPrimaryStep()) {
+        e.preventDefault();
+      } else if (LOCK_MODE && flowAction && !$("flow-btn")?.disabled) {
+        e.preventDefault();
+        flowAction();
+      }
+    } else if (e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      openCurrentLightbox();
+    } else if (e.key.toLowerCase() === "r") {
+      e.preventDefault();
+      toggleReview();
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       goTo(currentIdx - 1);
@@ -901,7 +1415,8 @@ function submitStats() {
 
   attempt.questions.forEach((q, i) => {
     const a = ensureAnswer(q.id);
-    if (a.answer_text) answered++;
+    const done = LOCK_MODE ? isQuestionComplete(q) : Boolean(a.answer_text);
+    if (done) answered++;
     else unanswered.push([q, i]);
     if (a.review_flag) review.push([q, i]);
     totalSeconds += Math.max(0, a.time_spent_seconds || 0);
@@ -939,12 +1454,20 @@ function openSubmitReview() {
     if (stats.unanswered.length > 0) {
       reportSubmitEvent("review", "blocked_unanswered", stats);
       setUnansweredHighlight(true);
-      setQuizFeedback(
-        `还有 ${stats.unanswered.length} 题未作答，请完成全部 ${stats.total} 题后再提交。`,
-        "error",
-      );
       const firstIdx = stats.unanswered[0][1];
       if (firstIdx !== currentIdx) goTo(firstIdx);
+      setQuizFeedback(
+        LOCK_MODE
+          ? `还有 ${stats.unanswered.length} 题未锁定（或未确认终答），全部完成后才能交卷。`
+          : `还有 ${stats.unanswered.length} 题未作答，请完成全部 ${stats.total} 题后再提交。`,
+        "error",
+      );
+      return;
+    }
+    const unreviewed = aiPanel ? aiPanel.firstUnreviewedIndex() : -1;
+    if (unreviewed >= 0) {
+      if (unreviewed !== currentIdx) goTo(unreviewed);
+      setQuizFeedback("单题三步评估要求每题都在查看 AI 建议后确认最终判读（维持或修改），才能提交。", "error");
       return;
     }
     reportSubmitEvent("review", "modal_opened", stats);
@@ -1011,12 +1534,12 @@ async function doSubmit() {
     reportSubmitEvent("confirm", "blocked_unanswered", stats);
     closeSubmitReview();
     setUnansweredHighlight(true);
+    const firstIdx = stats.unanswered[0][1];
+    if (firstIdx !== currentIdx) goTo(firstIdx);
     setQuizFeedback(
       `还有 ${stats.unanswered.length} 题未作答，请完成全部 ${stats.total} 题后再提交。`,
       "error",
     );
-    const firstIdx = stats.unanswered[0][1];
-    if (firstIdx !== currentIdx) await goTo(firstIdx);
     $("submit-confirm-btn").disabled = false;
     $("submit-btn").disabled = false;
     isSubmitting = false;
@@ -1043,15 +1566,28 @@ function bindLightbox() {
     stage: $("lightbox-stage"),
     image: $("lightbox-image"),
     closeBtn: $("lightbox-close"),
+    prevBtn: $("lightbox-prev-btn"),
+    nextBtn: $("lightbox-next-btn"),
     fitBtn: $("fit-btn"),
     actualBtn: $("actual-btn"),
     zoomInBtn: $("zoom-in-btn"),
     zoomOutBtn: $("zoom-out-btn"),
+    scaleLabel: $("lightbox-scale"),
+    captionEl: $("lightbox-caption"),
+    onPrev: () => {
+      if (currentIdx > 0) {
+        goTo(currentIdx - 1);
+        openCurrentLightbox();
+      }
+    },
+    onNext: () => {
+      if (currentIdx < attempt.questions.length - 1) {
+        goTo(currentIdx + 1);
+        openCurrentLightbox();
+      }
+    },
   });
-  $("image-tile").addEventListener("click", () => {
-    if (!$("image-error")?.classList.contains("hidden")) return;
-    lightbox.open($("question-image").src);
-  });
+  $("image-tile").addEventListener("click", openCurrentLightbox);
 }
 
 load();

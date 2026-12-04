@@ -5,19 +5,21 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Answer, Attempt, Question, Task
+from app.config import settings
+from app.models import MODE_INDEPENDENT, AiSuggestion, Answer, Attempt, Question, Task
 from app.schemas import (
-    AnswerSnapshot,
     AttemptHistoryItem,
     AttemptInProgress,
     AttemptResult,
     AttemptResultRow,
 )
+from app.services.answers import to_snapshot
 from app.services.storage import public_url_of
+from app.services.trial_arms import ai_enabled_ids_for_attempt, batch_phase
 
 
 def questions_of_attempt(db: Session, attempt: Attempt) -> list[Question]:
-    return list(
+    questions = list(
         db.scalars(
             select(Question)
             .where(
@@ -28,6 +30,12 @@ def questions_of_attempt(db: Session, attempt: Attempt) -> list[Question]:
             .order_by(Question.batch_position, Question.order_index, Question.id)
         ).all()
     )
+    order = attempt.question_order
+    if order:
+        # 教学站：按本人题序排列；不在题序里的题（理论上不会出现）排到最后
+        rank = {qid: i for i, qid in enumerate(order)}
+        questions.sort(key=lambda q: (rank.get(q.id, len(rank)), q.batch_position, q.id))
+    return questions
 
 
 def batch_total(db: Session, task_id: int) -> int:
@@ -64,6 +72,33 @@ def _answered_total(db: Session, attempt: Attempt) -> int:
 def build_in_progress_view(db: Session, attempt: Attempt, task: Task) -> AttemptInProgress:
     questions = questions_of_attempt(db, attempt)
     answers = db.scalars(select(Answer).where(Answer.attempt_id == attempt.id)).all()
+    with_ai = ai_enabled_ids_for_attempt(db, attempt, questions)
+    teaching = settings.is_teaching_site
+
+    def public_question(position: int, question: Question) -> dict:
+        if teaching:
+            # 教学站：只暴露本人题序位置，不给全局题号与来源备注（来源路径会泄露良恶性，
+            # 全局题号会让学员之间按编号对答案）。
+            return {
+                "id": question.id,
+                "image_url": public_url_of(question.image_path),
+                "order_index": position,
+                "batch_index": question.batch_index,
+                "batch_position": position,
+                "note": None,
+                "ai_available": question.id in with_ai,
+            }
+        return {
+            "id": question.id,
+            "image_url": public_url_of(question.image_path),
+            "order_index": question.order_index,
+            "batch_index": question.batch_index,
+            "batch_position": question.batch_position,
+            "note": question.note,
+            "ai_available": question.id in with_ai,
+        }
+
+    phase = batch_phase(attempt.batch_index) if teaching else ""
 
     return AttemptInProgress(
         id=attempt.id,
@@ -71,33 +106,15 @@ def build_in_progress_view(db: Session, attempt: Attempt, task: Task) -> Attempt
         task_name=task.name,
         answer_options=task.answer_options,
         status=attempt.status,
+        mode=attempt.mode,
         batch_index=attempt.batch_index,
         batch_total=batch_total(db, task.id),
         started_at=attempt.started_at,
         updated_at=attempt.updated_at,
-        questions=[
-            {
-                "id": question.id,
-                "image_url": public_url_of(question.image_path),
-                "order_index": question.order_index,
-                "batch_index": question.batch_index,
-                "batch_position": question.batch_position,
-                "note": question.note,
-            }
-            for question in questions
-        ],
-        answers=[
-            AnswerSnapshot(
-                question_id=answer.question_id,
-                answer_text=answer.answer_text,
-                note=answer.note,
-                image_feedback=answer.image_feedback or "",
-                review_flag=bool(answer.review_flag),
-                time_spent_seconds=answer.time_spent_seconds,
-                updated_at=answer.updated_at,
-            )
-            for answer in answers
-        ],
+        questions=[public_question(i, question) for i, question in enumerate(questions)],
+        answers=[to_snapshot(answer) for answer in answers],
+        lock_first_answer=teaching,
+        phase=phase,
     )
 
 
@@ -107,21 +124,42 @@ def build_result_view(db: Session, attempt: Attempt) -> AttemptResult:
     answers = db.scalars(select(Answer).where(Answer.attempt_id == attempt.id)).all()
     answer_map = {answer.question_id: answer for answer in answers}
 
+    suggestions_by_qid: dict[int, str] = {}
+    if attempt.mode != MODE_INDEPENDENT and questions:
+        revealed_qids = [
+            answer.question_id
+            for answer in answers
+            if answer.ai_revealed_at is not None
+        ]
+        if revealed_qids:
+            suggestions_by_qid = {
+                row.question_id: row.suggested_label
+                for row in db.scalars(
+                    select(AiSuggestion).where(AiSuggestion.question_id.in_(revealed_qids))
+                ).all()
+            }
+
+    teaching = settings.is_teaching_site
     rows: list[AttemptResultRow] = []
-    for question in questions:
+    for position, question in enumerate(questions):
         answer = answer_map.get(question.id)
+        saw_ai = bool(answer and answer.ai_revealed_at is not None)
         rows.append(
             AttemptResultRow(
                 question_id=question.id,
                 image_url=public_url_of(question.image_path),
-                order_index=question.order_index,
+                order_index=position if teaching else question.order_index,
                 batch_index=question.batch_index,
-                batch_position=question.batch_position,
+                batch_position=position if teaching else question.batch_position,
                 answer_text=answer.answer_text if answer else "",
                 note=answer.note if answer else "",
                 image_feedback=answer.image_feedback if answer else "",
                 review_flag=bool(answer and answer.review_flag),
                 time_spent_seconds=answer.time_spent_seconds if answer else 0,
+                pre_ai_answer_text=answer.pre_ai_answer_text if saw_ai else None,
+                ai_suggested_label=suggestions_by_qid.get(question.id) if saw_ai else None,
+                ai_final_confirmed=bool(answer and answer.ai_final_at is not None),
+                ai_disagree_reason=(answer.ai_disagree_reason or "") if answer else "",
             )
         )
 
@@ -130,6 +168,7 @@ def build_result_view(db: Session, attempt: Attempt) -> AttemptResult:
         task_code=task.code if task else "",
         task_name=task.name if task else "(已删除)",
         status=attempt.status,
+        mode=attempt.mode,
         batch_index=attempt.batch_index,
         total=len(rows),
         answered=sum(1 for row in rows if row.answer_text),
@@ -148,6 +187,7 @@ def build_attempt_history_items(db: Session, attempts: list[Attempt]) -> list[At
                 task_code=task.code if task else "",
                 task_name=task.name if task else "(已删除)",
                 status=attempt.status,
+                mode=attempt.mode,
                 batch_index=attempt.batch_index,
                 batch_total=batch_total(db, task.id) if task else 1,
                 answered=_answered_total(db, attempt),

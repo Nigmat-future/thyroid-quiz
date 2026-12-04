@@ -122,13 +122,14 @@ def test_admin_users_include_overall_auc_per_user(client: TestClient) -> None:
     _create_fna_task(author)
     _upload_batch(author, ["确定不是癌", "确定不是癌", "确定是癌", "确定是癌"], 1, 0)
     _upload_batch(author, ["确定不是癌", "确定是癌"], 10, 1)
+    _upload_batch(author, ["确定不是癌"], 20, 2)
 
     doctor = TestClient(client.app)
     _make_user(doctor, "doctor1")
     _login(doctor, "doctor1")
     _submit_attempt(doctor, 0, ["倾向不是癌", "确定不是癌", "倾向是癌", "不确定"])
     _submit_attempt(doctor, 1, ["不确定", "确定是癌"])
-    _save_in_progress_answer(doctor, 0, "确定不是癌")
+    _save_in_progress_answer(doctor, 2, "确定不是癌")
 
     admin = TestClient(client.app)
     _make_user(admin, "root", ROLE_ADMIN)

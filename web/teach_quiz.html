@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>病例作答 · ThyroMentor</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20260901a">
+  <link rel="stylesheet" href="/static/teach.css?v=20261128e">
+</head>
+<body class="teach teach-quiz">
+  <div class="page-backdrop"></div>
+
+  <header class="teach-topbar">
+    <a class="teach-brand" href="/" aria-label="ThyroMentor 首页">
+      <svg class="teach-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5 6c5 0 9 4 9 10s-3 10-7 10c-3 0-4-4-4-9S3 6 5 6Z"/>
+        <path d="M27 6c-5 0-9 4-9 10s3 10 7 10c3 0 4-4 4-9S29 6 27 6Z"/>
+        <path d="M13 14h6v5h-6z"/>
+      </svg>
+      <span class="teach-brand-text">
+        <strong>ThyroMentor</strong>
+        <small>甲状腺 FNA 细胞学 AI 教学与评估</small>
+      </span>
+    </a>
+    <nav class="teach-nav" aria-label="主导航">
+      <a href="/" class="nav-link active" aria-current="page">病例作答</a>
+      <a href="/author" class="nav-link hidden" data-role="author admin">题库与存储</a>
+      <a href="/admin" class="nav-link hidden" data-role="admin">数据与统计</a>
+    </nav>
+    <span class="teach-user" id="teach-user"></span>
+  </header>
+
+  <div class="teach-subhead">
+    <a href="/" class="back-link" aria-label="返回任务列表"><span>返回任务列表</span></a>
+    <div class="teach-title">
+      <h1 id="task-name">加载中…</h1>
+      <p class="eyebrow" id="task-eyebrow">图像判读中</p>
+    </div>
+    <div class="teach-mode">
+      <span class="mode-pill" title="每题依次完成：AI 前自主答题 → AI 中查看建议 → AI 后复核定稿">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3.5 7h9v6.5h-9z"/></svg>
+        <span>评估流程</span>
+        <strong id="mode-chip">-</strong>
+      </span>
+      <button type="button" class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="quiz-sidebar">
+        <span>题目</span>
+        <strong id="nav-toggle-count">0 / 0</strong>
+      </button>
+    </div>
+  </div>
+
+  <main class="quiz-shell teach-shell" id="quiz-shell" hidden>
+    <aside class="panel quiz-sidebar" id="quiz-sidebar" tabindex="-1" aria-label="任务进度与题目导航">
+      <div class="sheet-grabber" id="sheet-grabber" aria-hidden="true"><span></span></div>
+      <button type="button" class="side-rail" id="side-rail" aria-label="展开任务进度" title="展开任务进度（快捷键 [ ）">
+        <span class="side-rail-icon" aria-hidden="true">›</span>
+        <span class="side-rail-label">进度</span>
+        <strong class="side-rail-count" id="rail-count">0/0</strong>
+        <span class="side-rail-bar" aria-hidden="true"><i id="rail-fill"></i></span>
+      </button>
+      <div class="side-head">
+        <h2>任务进度</h2>
+        <button type="button" class="side-collapse" id="side-collapse" aria-label="收起任务进度" title="收起，扩大答题区（快捷键 [ ）">‹ 收起</button>
+        <span class="chip" id="save-state" aria-live="polite">未保存</span>
+        <button type="button" class="sheet-close" id="sheet-close" aria-label="收起">✕</button>
+      </div>
+
+      <div class="progress-block">
+        <p class="progress-figure">
+          <strong id="answered-count">0</strong>
+          <span>/ <span id="total-count">0</span> 题已完成</span>
+        </p>
+        <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        <p class="save-line">
+          <span id="save-last-saved">尚未在本页保存</span>
+          <span id="save-pending-count">待同步 0 题</span>
+        </p>
+        <div class="storage-guard-row">
+          <span class="storage-badge" title="作答与核对状态实时写入浏览器本地存储，断网或切后台不丢失">本机实时防丢已开启</span>
+          <button type="button" class="storage-backup-btn" id="export-backup-btn" title="下载当前批次本地备份 JSON">导出备份</button>
+        </div>
+        <button type="button" class="btn sheet-only" data-proxy="save-btn">立即同步到云端</button>
+        <span class="sr-only" id="progress-label">0 / 0</span>
+      </div>
+
+      <dl class="side-stats">
+        <div><dt>当前批次</dt><dd id="batch-label">-</dd></div>
+        <div><dt>标记复查</dt><dd id="review-count">0</dd></div>
+      </dl>
+
+      <div class="nav-block">
+        <div class="nav-head">
+          <h3>题目导航</h3>
+          <button type="button" class="nav-jump-pending" id="jump-first-pending-btn" title="快速定位到第一道尚未完成或待定稿的题目">定位首道未完成</button>
+          <span class="sr-only" id="progress-caption">已作答 0 / 0</span>
+        </div>
+        <div class="nav-filter-bar" id="nav-filter-bar" role="tablist" aria-label="筛选题目">
+          <button type="button" class="nav-filter-pill active" data-nav-filter="all">全部</button>
+          <button type="button" class="nav-filter-pill" data-nav-filter="todo">未完成</button>
+          <button type="button" class="nav-filter-pill" data-nav-filter="awaiting">待定稿</button>
+          <button type="button" class="nav-filter-pill" data-nav-filter="review">复查</button>
+        </div>
+        <ul class="nav-legend" aria-label="题号状态图例">
+          <li><i class="legend-swatch"></i>未作答</li>
+          <li class="legend-final"><i class="legend-swatch awaiting-final"></i>待确认</li>
+          <li><i class="legend-swatch answered"></i>已完成</li>
+          <li><i class="legend-swatch reviewed"></i>复查</li>
+        </ul>
+        <div class="question-nav" id="question-nav" data-layout="grid"></div>
+        <p class="question-nav-help">
+          <kbd>1</kbd>–<kbd>5</kbd> 选择等级 · <kbd>Enter</kbd> 下一步 · <kbd>←</kbd><kbd>→</kbd> 翻题 · <kbd>Z</kbd> 放大 · <kbd>R</kbd> 复查
+        </p>
+      </div>
+      <button type="button" class="btn btn-submit sheet-only" data-proxy="submit-btn">交卷 · 结束本批</button>
+    </aside>
+
+    <section class="quiz-main">
+      <article class="panel case-panel">
+        <p class="network-state hidden" id="network-state" role="status"></p>
+
+        <div class="inline-stepper-bar" id="inline-stepper" hidden></div>
+
+        <div class="case-head">
+          <div class="case-title">
+            <p class="eyebrow" id="question-counter">第 1 题</p>
+            <h2 id="question-title">图像</h2>
+          </div>
+          <dl class="case-meta">
+            <div><dt>批内位置</dt><dd id="meta-batch-pos">-</dd></div>
+            <div><dt>保存状态</dt><dd id="meta-save">未保存</dd></div>
+            <div><dt>本题用时</dt><dd id="meta-time">0 秒</dd></div>
+          </dl>
+          <span class="sr-only" id="meta-order">-</span>
+          <button type="button" class="btn review-toggle" id="review-toggle" aria-pressed="false">标记复查</button>
+        </div>
+
+        <div class="image-grid single">
+          <div class="image-stage">
+            <button type="button" class="image-tile" id="image-tile" aria-label="放大查看图像">
+              <img id="question-image" alt="FNA 细胞学图像" loading="eager">
+            </button>
+            <p class="image-loading hidden" id="image-loading" aria-live="polite">正在加载涂片图像…</p>
+            <div class="image-error hidden" id="image-error" role="alert">
+              <p>图像加载失败，请检查网络后重试。若确认图像本身有问题，可标记为不清晰后继续作答。</p>
+              <div class="actions">
+                <button type="button" class="btn btn-primary" id="image-retry-btn">重新加载</button>
+                <button type="button" class="btn" id="image-mark-unclear-btn">标记为不清晰</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="image-feedback-bar" role="group" aria-label="图像反馈">
+          <span class="image-zoom-tip">点击图像可高清缩放观察核特征</span>
+          <span class="image-feedback-sep" aria-hidden="true">·</span>
+          <span>图像有问题？</span>
+          <button type="button" class="btn image-feedback-btn" id="feedback-unclear" data-value="unclear" aria-pressed="false">图片不清晰</button>
+          <button type="button" class="btn image-feedback-btn" id="feedback-incorrect" data-value="incorrect" aria-pressed="false">图片有误</button>
+        </div>
+
+        <div class="ai-inline" id="ai-inline" hidden></div>
+
+        <div class="answer-block">
+          <div class="section-head">
+            <h3 id="answer-heading">请选择与图像特征最一致的判读等级</h3>
+            <span class="locked-pill hidden" id="answer-locked-pill">已提交</span>
+            <span class="shortcut-hint">快捷键 <kbd>1</kbd>–<kbd>5</kbd></span>
+          </div>
+          <div class="option-group" id="answer-options"></div>
+        </div>
+
+        <p class="feedback" id="quiz-feedback"></p>
+      </article>
+
+      <div class="panel action-dock">
+        <p class="flow-hint" id="flow-hint" aria-live="polite"></p>
+        <div class="dock-answer-slot" id="dock-answer-slot" role="group" aria-label="判读等级"></div>
+        <button type="button" class="btn" id="prev-btn" aria-label="上一题"><span class="dock-icon" aria-hidden="true">‹</span><span class="dock-text">上一题</span></button>
+        <button type="button" class="btn btn-primary flow-btn" id="flow-btn" disabled>请先选择判读等级</button>
+        <button type="button" class="btn btn-primary" id="next-btn" aria-label="下一题"><span class="dock-text">下一题</span><span class="dock-icon" aria-hidden="true">›</span></button>
+        <button type="button" class="btn btn-quiet" id="save-btn">立即保存</button>
+        <button type="button" class="btn btn-submit" id="submit-btn">交卷 · 结束本批</button>
+      </div>
+    </section>
+
+    <aside class="panel ai-panel" id="ai-panel" aria-label="ThyroMentor 辅助建议">
+      <div class="side-head">
+        <h2>ThyroMentor 辅助建议</h2>
+        <span class="ai-disclaimer">仅供参考，不替代你的判读</span>
+      </div>
+      <div id="ai-panel-body" aria-live="polite"></div>
+    </aside>
+  </main>
+
+  <div class="sheet-backdrop" id="sheet-backdrop"></div>
+
+  <div class="lightbox hidden" id="lightbox" aria-hidden="true">
+    <div class="lightbox-toolbar" role="toolbar" aria-label="图像查看工具">
+      <button type="button" class="lightbox-tool" id="lightbox-prev-btn" aria-label="上一题">‹ 上一题</button>
+      <button type="button" class="lightbox-tool" id="lightbox-next-btn" aria-label="下一题">下一题 ›</button>
+      <span class="lightbox-scale" id="lightbox-scale" aria-live="polite">100%</span>
+      <button type="button" class="lightbox-tool" id="zoom-out-btn" aria-label="缩小">缩小 −</button>
+      <button type="button" class="lightbox-tool" id="zoom-in-btn" aria-label="放大">放大 +</button>
+      <button type="button" class="lightbox-tool" id="fit-btn">适应窗口</button>
+      <button type="button" class="lightbox-tool" id="actual-btn">1:1 原大</button>
+      <button type="button" class="lightbox-close" id="lightbox-close">关闭 ✕</button>
+    </div>
+    <div class="lightbox-stage" id="lightbox-stage"><img id="lightbox-image" alt=""></div>
+    <p class="lightbox-caption hidden" id="lightbox-caption"></p>
+  </div>
+
+  <div class="modal hidden" id="submit-modal" role="dialog" aria-modal="true" aria-labelledby="submit-title">
+    <div class="modal-card panel submit-review-card">
+      <div class="panel-head">
+        <div>
+          <h2 id="submit-title">确认交卷，结束本批？</h2>
+          <p class="brand-copy">交卷后本批所有题目归档，不能再修改，下一批随之解锁。</p>
+        </div>
+      </div>
+      <div class="submit-review-grid" id="submit-review-grid"></div>
+      <div class="submit-review-list" id="submit-review-list"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="submit-cancel-btn">返回检查</button>
+        <button type="button" class="btn btn-primary" id="submit-confirm-btn">确认交卷</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="intro-modal" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+    <div class="modal-card panel">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">作答须知</p>
+          <h2 id="intro-title">欢迎进入 ThyroMentor 读片评估</h2>
+        </div>
+      </div>
+      <p class="brand-copy" id="intro-batch-copy">本批图像可分次完成，进度会自动保存。</p>
+      <p class="brand-copy" id="intro-options-copy">请选择与图像特征最接近的一档，不要空着不答。</p>
+      <ul class="intro-list">
+        <li><strong>逐题锁定：</strong>每题选好等级后点底部蓝色主按钮（或按 <kbd>Enter</kbd>）锁定，<strong>锁定后不可修改</strong>，随后自动进入下一题。本批全部完成后，再点右下角「交卷」结束本批。</li>
+        <li><strong>含 AI 的题：</strong>① 先独立选择并锁定首答 → ② 查看 ThyroMentor 五档概率与细胞学依据 → ③ 在同一排五档选项中选择终答（可维持首答）并确认。</li>
+        <li><strong>高清阅片：</strong>点击涂片进入灯箱；电脑支持滚轮缩放，手机支持<strong>双击快速放大</strong>与双指自由缩放平移。</li>
+        <li><strong>快捷操作：</strong>底部主按钮始终指引当前“下一步”；电脑端可用 <kbd>1</kbd>–<kbd>5</kbd> 选等级、<kbd>Enter</kbd> 提交/确认、<kbd>←</kbd><kbd>→</kbd> 翻看题目。</li>
+        <li><strong>防丢保障：</strong>每次点选均实时写入本机与云端双备份，随时离开或切换设备均可无缝续答。</li>
+      </ul>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="intro-continue-btn">开始判读</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="session-modal" role="dialog" aria-modal="true" aria-labelledby="session-title">
+    <div class="modal-card panel">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">登录已过期</p>
+          <h2 id="session-title">请重新登录以继续保存</h2>
+        </div>
+      </div>
+      <p class="brand-copy">当前答案与备注均安全保存在本页与本机。重新登录后将自动同步至服务器。</p>
+      <form id="session-form" class="form-grid">
+        <label class="field">
+          <span>用户名</span>
+          <input id="session-username" name="username" type="text" autocomplete="username" required maxlength="64">
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <input id="session-password" name="password" type="password" autocomplete="current-password" required minlength="6" maxlength="128">
+        </label>
+        <div class="actions field-wide">
+          <button type="submit" class="btn btn-primary" id="session-submit-btn">登录并同步</button>
+        </div>
+        <p class="feedback" id="session-feedback"></p>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/static/js/teach_nav.js?v=20261127a"></script>
+  <script type="module" src="/static/js/teach_sheet.js?v=20261127a"></script>
+  <script type="module" src="/static/js/teach_layout.js?v=20261128b"></script>
+  <script type="module" src="/static/js/quiz.js?v=20261128h"></script>
+</body>
+</html>

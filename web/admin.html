@@ -2,9 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>平台管理中心 · ThyroPADA</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261128a">
 </head>
 <body>
   <div class="page-backdrop"></div>
@@ -43,19 +43,27 @@
     <section class="panel tab-pane hidden" data-pane="attempts">
       <div class="panel-head">
         <div><p class="eyebrow">判读记录</p><h2>全部判读记录</h2></div>
-        <div class="admin-view-toggle" id="attempts-view-toggle" role="group" aria-label="判读记录视图">
-          <button class="tab active" type="button" data-admin-view="management" data-view-target="attempts">管理视图</button>
-          <button class="tab" type="button" data-admin-view="research" data-view-target="attempts">研究视图</button>
+        <div class="admin-controls-bar">
+          <div class="admin-view-toggle" id="attempts-group-toggle" role="group" aria-label="展示维度">
+            <button class="tab active" type="button" data-group-mode="by-user">按人查看</button>
+            <button class="tab" type="button" data-group-mode="flat">按批次平铺</button>
+          </div>
+          <div class="admin-view-toggle" id="attempts-view-toggle" role="group" aria-label="判读记录视图">
+            <button class="tab active" type="button" data-admin-view="management" data-view-target="attempts">管理视图</button>
+            <button class="tab" type="button" data-admin-view="research" data-view-target="attempts">研究视图</button>
+          </div>
         </div>
       </div>
       <form class="filter-grid" id="attempt-filter">
         <label class="field">
-          <span>任务编码</span>
-          <input id="f-task" type="text" placeholder="留空 = 全部">
+          <span>任务</span>
+          <select id="f-task">
+            <option value="">全部任务</option>
+          </select>
         </label>
         <label class="field">
-          <span>用户 ID</span>
-          <input id="f-user" type="number" min="1">
+          <span>受试者搜索</span>
+          <input id="f-query" type="search" placeholder="姓名 / 用户名 / 医院 / ID">
         </label>
         <label class="field">
           <span>状态</span>
@@ -65,11 +73,23 @@
             <option value="submitted">已提交</option>
           </select>
         </label>
+        <label class="field hidden" id="f-arm-wrap">
+          <span>实验分组</span>
+          <select id="f-arm">
+            <option value="">全部</option>
+            <option value="full_100">100% 全AI组</option>
+            <option value="partial_60">60% 部分AI组</option>
+            <option value="partial_30">30% 部分AI组</option>
+            <option value="control_0">0% 独立对照组</option>
+            <option value="__none__">未分组</option>
+          </select>
+        </label>
         <div class="actions">
           <button class="btn btn-primary">筛选</button>
           <button class="btn" type="button" id="reset-filter">重置</button>
         </div>
       </form>
+      <div id="attempts-charts-root" style="margin-top:18px"></div>
       <div id="attempts-summary-root" style="margin-top:18px"><p class="brand-copy">加载中…</p></div>
       <div id="attempts-root" style="margin-top:18px"><p class="brand-copy">加载中…</p></div>
     </section>
@@ -77,6 +97,13 @@
     <section class="panel tab-pane hidden" data-pane="exports">
       <div class="panel-head">
         <div><p class="eyebrow">导出</p><h2>下载 CSV</h2></div>
+      </div>
+      <div class="teach-export-callout hidden" id="teach-export-callout">
+        <div>
+          <h3>ThyroMentor 人机协同教学评估专用导出</h3>
+          <p class="brand-copy">逐题导出 AI 前锁定首答、ThyroMentor 建议、AI 后定稿、是否改判、人机效应分类（带对 / 带错 / 维持正确 / 维持错误）、异议理由及单题耗时。</p>
+        </div>
+        <a class="btn btn-primary" href="/api/teach/export.csv" download>下载三步对照数据 (teach_answers.csv)</a>
       </div>
       <div class="actions">
         <a class="btn btn-primary" href="/api/admin/exports/attempts.csv" download>下载判读记录总览</a>
@@ -122,6 +149,16 @@
             <option value="admin">管理员</option>
           </select>
         </label>
+        <label class="field hidden" id="m-trial-arm-wrap">
+          <span>实验分组（注册时自动随机分配；每组上限 250 人）</span>
+          <select id="m-trial-arm">
+            <option value="">未分组（学员首次进入时自动随机分配）</option>
+            <option value="g1_ai0">第一组 · 全程无 AI</option>
+            <option value="g2_ai100">第二组 · 第 1 批有 AI（100 题）</option>
+            <option value="g3_ai300">第三组 · 第 1–3 批有 AI（300 题）</option>
+            <option value="g4_ai500">第四组 · 第 1–5 批有 AI（500 题）</option>
+          </select>
+        </label>
         <label class="field check-field">
           <input type="checkbox" id="m-active">
           <span>账号启用</span>
@@ -139,6 +176,19 @@
     </div>
   </div>
 
-  <script type="module" src="/static/js/admin.js?v=20260703b"></script>
+  <div class="lightbox hidden" id="lightbox" aria-hidden="true">
+    <div class="lightbox-toolbar" role="toolbar" aria-label="图像查看工具">
+      <span class="lightbox-scale" id="lightbox-scale" aria-live="polite">100%</span>
+      <button type="button" class="lightbox-tool" id="zoom-out-btn" aria-label="缩小">缩小 −</button>
+      <button type="button" class="lightbox-tool" id="zoom-in-btn" aria-label="放大">放大 +</button>
+      <button type="button" class="lightbox-tool" id="fit-btn">适应窗口</button>
+      <button type="button" class="lightbox-tool" id="actual-btn">1:1 原大</button>
+      <button type="button" class="lightbox-close" id="lightbox-close">关闭 ✕</button>
+    </div>
+    <div class="lightbox-stage" id="lightbox-stage"><img id="lightbox-image" alt=""></div>
+    <p class="lightbox-caption hidden" id="lightbox-caption"></p>
+  </div>
+
+  <script type="module" src="/static/js/admin.js?v=20261128a"></script>
 </body>
 </html>

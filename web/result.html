@@ -2,9 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>判读完成情况 · ThyroPADA</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20260901a">
 </head>
 <body>
   <div class="page-backdrop"></div>
@@ -40,7 +40,7 @@
           <strong id="total-time">--</strong>
           <span>本批累计用时</span>
         </div>
-        <div class="summary-grid">
+        <div class="summary-grid" id="result-summary-grid">
           <div class="summary-card"><span>已评估</span><strong id="answered-num">-</strong></div>
           <div class="summary-card"><span>题数</span><strong id="total-num">-</strong></div>
           <div class="summary-card"><span>标记复查</span><strong id="review-num">-</strong></div>
@@ -49,6 +49,7 @@
           <div class="summary-card"><span>提交时间</span><strong id="submitted-at">-</strong></div>
         </div>
       </div>
+      <div class="teach-result-summary hidden" id="teach-result-summary"></div>
     </section>
 
     <section class="panel">
@@ -57,6 +58,7 @@
           <p class="eyebrow">逐图像明细</p>
           <h2>我的判读</h2>
         </div>
+        <div class="batch-filter-bar hidden" id="result-filter-bar" role="tablist" aria-label="筛选题目记录"></div>
       </div>
       <div id="rows-root" class="result-rows"><p class="brand-copy">加载中…</p></div>
     </section>
@@ -64,6 +66,7 @@
 
   <div class="lightbox hidden" id="lightbox">
     <div class="lightbox-toolbar" role="toolbar" aria-label="图像查看工具">
+      <span class="lightbox-scale" id="lightbox-scale" aria-live="polite">100%</span>
       <button type="button" class="lightbox-tool" id="zoom-out-btn">缩小</button>
       <button type="button" class="lightbox-tool" id="zoom-in-btn">放大</button>
       <button type="button" class="lightbox-tool" id="fit-btn">适应窗口</button>
@@ -71,6 +74,7 @@
       <button type="button" class="lightbox-close" id="lightbox-close">关闭</button>
     </div>
     <div class="lightbox-stage" id="lightbox-stage"><img id="lightbox-image" alt=""></div>
+    <p class="lightbox-caption hidden" id="lightbox-caption"></p>
   </div>
 
   <script type="module" src="/static/js/result.js?v=20260901a"></script>

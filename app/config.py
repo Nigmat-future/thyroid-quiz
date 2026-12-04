@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_host: str = "127.0.0.1"
     app_port: int = 8000
+    # research = 原判读研究站；teaching = AI 教学评估站（独立数据库与 storage 部署）
+    site_profile: str = "research"
+    # 教学站随机对照：每组名额上限；前 N 个批次为训练阶段（之后为测试阶段，无 AI）
+    trial_arm_capacity: int = 250
+    teach_training_batches: int = 5
 
     database_url: str = f"sqlite:///{PROJECT_ROOT / 'data' / 'thyroid_quiz.db'}"
 
@@ -39,6 +44,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() == "production"
+
+    @property
+    def is_teaching_site(self) -> bool:
+        return self.site_profile.lower() == "teaching"
 
     @property
     def has_insecure_secret_key(self) -> bool:
