@@ -737,12 +737,16 @@ def test_new_ux_navigation_lightbox_and_admin_matrix_assets() -> None:
     assert "IMAGE_RETRY_DELAYS_MS" in quiz_js
     assert "probeImageAuthStatus" in quiz_js
 
+    home_html = (web / "teach_home.html").read_text(encoding="utf-8")
     home_js = (web / "js" / "teach_home.js").read_text(encoding="utf-8")
     baseline_html = (web / "teach_baseline.html").read_text(encoding="utf-8")
     baseline_js = (web / "js" / "teach_baseline.js").read_text(encoding="utf-8")
     assert "读片训练" in home_js
     assert "病理小测" in home_js
     assert "/teach/baseline" in home_js
+    assert "hasAnyAiBatch" in home_js
+    assert "renderProtocol" in home_js
+    assert "首答锁定与 AI 辅助" not in home_html
     assert "受试者知情同意与基线信息表" in baseline_html
     assert "AI_ATTITUDE_DIMENSIONS" in baseline_js
     assert "CFQ_ITEMS" in baseline_js

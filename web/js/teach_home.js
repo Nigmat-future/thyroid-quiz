@@ -386,13 +386,53 @@ async function start(button) {
   }
 }
 
+function hasAnyAiBatch(tasks) {
+  return (tasks || []).some((t) =>
+    (t.batches || []).some((b) => activeModeOf(b) !== "independent" && Number(b.ai_count || 0) > 0),
+  );
+}
+
+function renderProtocol(tasks) {
+  const list = $("protocol-steps");
+  if (!list) return;
+  if (hasAnyAiBatch(tasks)) {
+    list.innerHTML = `
+      <li>
+        <h2>一、顺序作答，不可跳题</h2>
+        <p>先完成「读片训练」（前 500 例），全部提交后自动解锁「病理小测」（后 500 例）。每题须按顺序完成后才可进入下一题。</p>
+      </li>
+      <li class="is-ai-step">
+        <h2>二、首答锁定与 AI 辅助</h2>
+        <p>含 AI 辅助的病例需先独立完成首答并锁定，随后查看 AI 概率与细胞学依据。首答一经锁定不可修改。</p>
+      </li>
+      <li>
+        <h2>三、终答确认与回改记录</h2>
+        <p>参考 AI 后给出终答并点击确认。当前单元交卷前可返回修改终答，改选后须再次点击确认方可记录入库。</p>
+      </li>`;
+  } else {
+    list.innerHTML = `
+      <li>
+        <h2>一、顺序作答，不可跳题</h2>
+        <p>先完成「读片训练」（前 500 例），全部提交后自动解锁「病理小测」（后 500 例）。每题须按顺序完成后才可进入下一题。</p>
+      </li>
+      <li>
+        <h2>二、独立判读与锁定</h2>
+        <p>每题请根据涂片镜下特征独立选择判读等级并点击确认锁定，提交后自动进入下一例。</p>
+      </li>
+      <li>
+        <h2>三、实时保存，随时续做</h2>
+        <p>系统实时保存每例判读结果并支持多端续做，当前单元全部完成后统一交卷归档。</p>
+      </li>`;
+  }
+}
+
 function paintTaskList() {
   const root = $("tasks-root");
   if (!cachedTasks.length) {
     root.innerHTML = `
       <div class="empty-state-box">
         <h3>暂无开放的作答任务</h3>
-        <p class="brand-copy">请等待管理员发布教学任务并导入 AI 辅助数据后再进入。</p>
+        <p class="brand-copy">请等待管理员发布教学任务后再进入。</p>
       </div>`;
     return;
   }
@@ -406,6 +446,7 @@ async function renderTasks() {
   const root = $("tasks-root");
   try {
     cachedTasks = await apiGet("/api/teach/tasks");
+    renderProtocol(cachedTasks);
     renderResumeBanner(cachedTasks);
     paintTaskList();
   } catch (e) {
