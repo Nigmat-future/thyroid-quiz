@@ -380,7 +380,7 @@ async function load() {
   const store = mergeLocalBackup(storedBackup);
   $("task-name").textContent = attempt.task_name;
   if (LOCK_MODE) {
-    const phaseName = attempt.phase === "test" ? "病理小测" : "读片训练";
+    const phaseName = attempt.phase === "test" ? "测试二" : "测试一";
     $("task-eyebrow").textContent = `${phaseName} · 共 ${attempt.questions.length} 题 · 顺序作答`;
     $("batch-label").textContent = phaseName;
   } else {
@@ -408,9 +408,9 @@ function initAiPanel(storedBackup) {
   const mode = attempt.mode || "independent";
   if ($("mode-chip")) {
     let chip = MODE_LABELS[mode] || mode;
-    if (attempt.phase === "test") chip = "病理小测 · 独立判读";
+    if (attempt.phase === "test") chip = "测试二 · 独立判读";
     else if (attempt.phase === "training") {
-      chip = mode === "independent" ? "读片训练 · 独立判读" : "读片训练 · 含 AI 辅助";
+      chip = mode === "independent" ? "测试一 · 独立判读" : "测试一 · 含 AI 辅助";
     }
     $("mode-chip").textContent = chip;
   }

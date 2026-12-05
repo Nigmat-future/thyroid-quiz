@@ -439,7 +439,7 @@ class UserBaseline(Base):
 
 
 class UserPostSurvey(Base):
-    """阶段一（前 500 题读片训练）完成后的简短后测问卷：AI 信任/依赖变化 + 主观收获 + 疲劳感。"""
+    """阶段一（前 500 题「测试一」）完成后的简短后测问卷：AI 信任/依赖变化 + 主观收获 + 疲劳感。"""
 
     __tablename__ = "user_post_surveys"
 

@@ -52,7 +52,7 @@ async function setupTeachNextBatch(result) {
     if (remainingEl) {
       remainingEl.textContent = remaining
         ? `你还有 ${remaining} 个部分待完成，系统已自动为你解锁下一部分。`
-        : "恭喜，你已完成「读片训练」与「病理小测」全部内容。";
+        : "恭喜，你已完成「测试一」与「测试二」全部内容。";
     }
     const next = batches.find((b) => {
       const m = batchModeOf(b);
@@ -73,7 +73,7 @@ async function setupTeachNextBatch(result) {
     const nextPhase = next.phase || "training";
     const needPostSurvey = curPhase === "training" && nextPhase === "test" && !task.post_training_completed;
     if (needPostSurvey) {
-      button.textContent = "「读片训练」已完成 · 填写 1 分钟阶段问卷解锁「病理小测」";
+      button.textContent = "「测试一」已完成 · 填写 1 分钟阶段问卷解锁「测试二」";
       button.classList.remove("hidden");
       button.addEventListener("click", () => {
         window.location.href = "/teach/post-training";
@@ -81,11 +81,11 @@ async function setupTeachNextBatch(result) {
       return;
     }
     if (curPhase === "training" && nextPhase === "test") {
-      button.textContent = "「读片训练」已全部完成 · 开始「病理小测」";
+      button.textContent = "「测试一」已全部完成 · 开始「测试二」";
     } else if (nextPhase === "test") {
-      button.textContent = "继续下一批「病理小测」";
+      button.textContent = "继续下一批「测试二」";
     } else {
-      button.textContent = "继续下一批「读片训练」";
+      button.textContent = "继续下一批「测试一」";
     }
     button.classList.remove("hidden");
     button.addEventListener("click", async () => {

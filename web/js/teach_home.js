@@ -1,4 +1,4 @@
-// 教学评估站首页：两阶段顺序入口（阶段一「读片训练」前 500 题 → 阶段二「病理小测」后 500 题）。
+// 教学评估站首页：两阶段顺序入口（阶段一「测试一」前 500 题 → 阶段二「测试二」后 500 题）。
 // 底层仍按 100 题/批顺序推进、每人独立随机题序，受试者端不平铺展示全部批次。
 import { apiGet, apiPost, fetchMe } from "./api.js";
 import { ensureProfileComplete, isProfileIncomplete } from "./profile.js";
@@ -9,17 +9,17 @@ const UNIFIED_MODE = "ai_review";
 const STAGE_META = {
   training: {
     stepTag: "阶段一",
-    title: "读片训练",
-    desc: "前 500 例甲状腺病理图像判读训练。系统按顺序逐例呈现，支持随时中断并自动保存进度。",
-    startLabel: "开始读片训练",
-    continueLabel: "继续读片训练",
+    title: "测试一",
+    desc: "前 500 例甲状腺病理图像判读。系统按顺序逐例呈现，支持随时中断并自动保存进度。",
+    startLabel: "开始测试一",
+    continueLabel: "继续测试一",
   },
   test: {
     stepTag: "阶段二",
-    title: "病理小测",
-    desc: "后 500 例独立判读测评。完成「读片训练」全部题目后自动解锁，全程独立判读。",
-    startLabel: "开始病理小测",
-    continueLabel: "继续病理小测",
+    title: "测试二",
+    desc: "后 500 例独立判读测评。完成「测试一」全部题目后自动解锁，全程独立判读。",
+    startLabel: "开始测试二",
+    continueLabel: "继续测试二",
   },
 };
 
@@ -163,7 +163,7 @@ function renderResumeBanner(tasks) {
   if (full) {
     ctaHtml = `<span class="chip chip-muted">名额已满</span>`;
   } else if (summary.pendingPostSurvey) {
-    ctaHtml = `<a class="btn btn-primary resume-cta" href="/teach/post-training">填写 1 分钟阶段问卷，解锁「病理小测」→</a>`;
+    ctaHtml = `<a class="btn btn-primary resume-cta" href="/teach/post-training">填写 1 分钟阶段问卷，解锁「测试二」→</a>`;
   } else if (stage && stage.activeBatch && meta) {
     const label = stage.inProgress
       ? `${meta.continueLabel}（${stage.completedQuestions} / ${stage.totalQuestions}）`
@@ -180,10 +180,10 @@ function renderResumeBanner(tasks) {
   const subtitle = full
     ? "本研究分组名额已满，暂不能开始作答，请联系研究者。"
     : summary.pendingPostSurvey
-      ? "恭喜完成「读片训练」全部 500 例！完成一份简短阶段问卷后即可解锁「病理小测」。"
+      ? "恭喜完成「测试一」全部 500 例！完成一份简短阶段问卷后即可解锁「测试二」。"
       : stage && meta
         ? `当前阶段：${meta.stepTag} · ${meta.title}（系统按顺序自动推进，实时保存防丢）`
-        : "恭喜，你已完成「读片训练」与「病理小测」全部题目。";
+        : "恭喜，你已完成「测试一」与「测试二」全部题目。";
 
   banner.innerHTML = `
     <div class="resume-banner-main">
@@ -231,9 +231,9 @@ function stageCardHtml(stage, enrollmentFull, { gatedByPostSurvey = false } = {}
   if (stage.allDone) {
     unitNote = `全部 ${stage.totalQuestions} 例已提交归档`;
   } else if (gatedByPostSurvey) {
-    unitNote = "已完成「读片训练」！填完 1 分钟阶段问卷即可立即解锁";
+    unitNote = "已完成「测试一」！填完 1 分钟阶段问卷即可立即解锁";
   } else if (stage.locked) {
-    unitNote = "需先完成「读片训练」全部题目后自动解锁";
+    unitNote = "需先完成「测试一」全部题目后自动解锁";
   } else if (stage.activeBatch) {
     const posInStage = stage.batches.findIndex((b) => b.batch_index === stage.activeBatch.batch_index) + 1;
     unitNote = `当前单元：第 ${posInStage} / ${stage.totalBatches} 部分（本部分 ${stage.activeDone}/${stage.activeBatch.total} 例）`;
@@ -247,9 +247,9 @@ function stageCardHtml(stage, enrollmentFull, { gatedByPostSurvey = false } = {}
   } else if (stage.allDone) {
     actionHtml = `<span class="stage-done-note">已完成全部 ${stage.totalQuestions} 例</span>`;
   } else if (gatedByPostSurvey) {
-    actionHtml = `<a href="/teach/post-training" class="btn btn-primary stage-cta">填写阶段问卷，解锁「病理小测」→</a>`;
+    actionHtml = `<a href="/teach/post-training" class="btn btn-primary stage-cta">填写阶段问卷，解锁「测试二」→</a>`;
   } else if (stage.locked) {
-    actionHtml = `<button type="button" class="btn stage-cta" disabled>完成「读片训练」后解锁</button>`;
+    actionHtml = `<button type="button" class="btn stage-cta" disabled>完成「测试一」后解锁</button>`;
   } else if (stage.activeBatch) {
     const label = stage.inProgress
       ? `${meta.continueLabel}（${stage.completedQuestions}/${stage.totalQuestions}）`
@@ -323,7 +323,7 @@ function adminBatchPreviewHtml(task) {
   const rows = (task.batches || []).map((batch) => {
     const mode = activeModeOf(batch);
     const state = batch.modes?.[mode] || { status: "not_started", completed: 0 };
-    const phaseText = batch.phase === "test" ? "病理小测" : "读片训练";
+    const phaseText = batch.phase === "test" ? "测试二" : "测试一";
     const aiText = batch.ai_count ? "含 AI" : "独立";
     const statusText = state.status === "submitted"
       ? `已提交`
@@ -399,7 +399,7 @@ function renderProtocol(tasks) {
     list.innerHTML = `
       <li>
         <h2>一、顺序作答，不可跳题</h2>
-        <p>先完成「读片训练」（前 500 例），全部提交后自动解锁「病理小测」（后 500 例）。每题须按顺序完成后才可进入下一题。</p>
+        <p>先完成「测试一」（前 500 例），全部提交后自动解锁「测试二」（后 500 例）。每题须按顺序完成后才可进入下一题。</p>
       </li>
       <li class="is-ai-step">
         <h2>二、首答锁定与 AI 辅助</h2>
@@ -413,7 +413,7 @@ function renderProtocol(tasks) {
     list.innerHTML = `
       <li>
         <h2>一、顺序作答，不可跳题</h2>
-        <p>先完成「读片训练」（前 500 例），全部提交后自动解锁「病理小测」（后 500 例）。每题须按顺序完成后才可进入下一题。</p>
+        <p>先完成「测试一」（前 500 例），全部提交后自动解锁「测试二」（后 500 例）。每题须按顺序完成后才可进入下一题。</p>
       </li>
       <li>
         <h2>二、独立判读与锁定</h2>
@@ -462,7 +462,7 @@ async function render() {
       <div class="unauth-hero">
         <p class="home-kicker">ThyroMentor · 细胞学人机协同教学平台</p>
         <h2>登录后开始甲状腺病理图像读片任务</h2>
-        <p class="brand-copy">平台支持电脑与手机同步作答，实时保存每道涂片的判读记录，顺序完成「读片训练」与「病理小测」。</p>
+        <p class="brand-copy">平台支持电脑与手机同步作答，实时保存每道涂片的判读记录，顺序完成「测试一」与「测试二」。</p>
         <div class="actions">
           <a href="/login" class="btn btn-primary">登录账号</a>
           <a href="/register" class="btn">注册学员账号</a>

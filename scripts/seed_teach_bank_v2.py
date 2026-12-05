@@ -56,7 +56,7 @@ DEFAULT_AI_JSON = (
 )
 W2000_IMAGE_DIR = MAIN_REPO / "output" / "W2000-figure"
 TASK_CODE = "fna_teach_v2"
-TASK_NAME = "甲状腺 FNA 读片教学"
+TASK_NAME = "甲状腺 FNA 读片测试"
 TEXTFIX_SUFFIX = "+textfix20261128"
 GEMINI_SUFFIX = "+gemini_reaudit20261128"
 

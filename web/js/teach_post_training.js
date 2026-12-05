@@ -1,4 +1,4 @@
-// 阶段一（前 500 题读片训练）完成后测问卷：AI 信任/依赖变化 + 疲劳感 + 主观收获
+// 阶段一（前 500 题「测试一」）完成后测问卷：AI 信任/依赖变化 + 疲劳感 + 主观收获
 import { apiGet, apiPost, fetchMe } from "./api.js";
 import { ensureProfileComplete, isProfileIncomplete } from "./profile.js";
 
@@ -292,9 +292,9 @@ async function handleSubmit(e) {
     ["focus_level", "请选择当前注意力集中程度"],
     ["fatigue_change", "请选择当前疲劳感变化"],
     ["perceived_gain", "请选择对甲状腺乳头状癌镜下特征辨认能力的提升程度"],
-    ["test_confidence", "请选择对接下来独立完成「病理小测」的信心程度"],
+    ["test_confidence", "请选择对接下来独立完成「测试二」的信心程度"],
     ["most_helpful", "请选择本阶段最有帮助的方面"],
-    ["perceived_difficulty", "请选择对本次读片训练难度的感受"],
+    ["perceived_difficulty", "请选择对本次「测试一」难度的感受"],
   ];
   for (const [key, msg] of checks) {
     if (state[key] === null || state[key] === undefined || state[key] === "") {
@@ -320,12 +320,12 @@ async function handleSubmit(e) {
       feedback_text: String(state.feedback_text || "").trim(),
     });
     clearDraft();
-    showFeedback("提交成功，已为你解锁「病理小测」，正在返回工作台…", "success");
+    showFeedback("提交成功，已为你解锁「测试二」，正在返回工作台…", "success");
     window.location.href = "/";
   } catch (err) {
     showFeedback(err.message || "提交失败，请检查网络后重试", "error");
     btn.disabled = false;
-    btn.textContent = "提交问卷，立即解锁「病理小测」";
+    btn.textContent = "提交问卷，立即解锁「测试二」";
   }
 }
 
@@ -349,7 +349,7 @@ async function init() {
       $("post-already-done")?.classList.remove("hidden");
       if (existing.completed_at && $("post-done-meta")) {
         const dt = new Date(existing.completed_at).toLocaleString("zh-CN", { hour12: false });
-        $("post-done-meta").textContent = `已于 ${dt} 完成阶段一后测问卷，阶段二「病理小测」已解锁。`;
+        $("post-done-meta").textContent = `已于 ${dt} 完成阶段一后测问卷，阶段二「测试二」已解锁。`;
       }
       return;
     }

@@ -3511,7 +3511,7 @@ body.teach {
   color: var(--ai-strong);
 }
 
-/* 两阶段首页卡片（读片训练 / 病理小测） */
+/* 两阶段首页卡片（测试一 / 测试二） */
 .task-stage-section {
   display: grid;
   gap: 14px;
