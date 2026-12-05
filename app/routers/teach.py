@@ -876,7 +876,6 @@ _BASELINE_EXPORT_HEADER = [
     "ai_att_dim4_ethics_mean",
     "ai_att_total_mean",
     "academic_rank",
-    "scholarship_or_baoyan",
     "thyroid_slides_viewed",
     "ptc_features_familiarity",
     "microscope_experience",
@@ -976,7 +975,6 @@ def _export_baseline_rows(db: Session) -> Iterator[bytes]:
                 dim4,
                 att_total,
                 data.get("academic_rank", ""),
-                data.get("scholarship_or_baoyan", ""),
                 data.get("thyroid_slides_viewed", ""),
                 data.get("ptc_features_familiarity", ""),
                 data.get("microscope_experience", ""),
@@ -1077,7 +1075,7 @@ def submit_my_post_training(
         if payload.most_helpful == POST_MOST_HELPFUL_AI_OPTION:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
-                "当前训练阶段未包含 AI 辅助，请选择其他最有帮助的方面",
+                "当前阶段未包含 AI 辅助，请选择其他最有帮助的方面",
             )
         data_dict["ai_attitude"] = None
     now = datetime.utcnow()

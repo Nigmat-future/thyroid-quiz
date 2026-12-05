@@ -46,11 +46,21 @@ CORRECT_ANSWERS_BY_GROUND_TRUTH = {
     ),
 }
 
+# 研究站（医生读片研究）的五档风险分；论文和 scripts/ 下的科研分析都按这套算。
 MALIGNANCY_SCORE_BY_ANSWER = {
     ANSWER_CERTAIN_BENIGN: 0.0,
     ANSWER_LIKELY_BENIGN: 0.3,
     ANSWER_UNCERTAIN: 0.5,
     ANSWER_LIKELY_MALIGNANT: 0.7,
+    ANSWER_CERTAIN_MALIGNANT: 1.0,
+}
+
+# 教学站（ThyroMentor 学生作答）用等距权重 k/4，与 AI 五档概率的计分一致；2026-12-05 起。
+TEACHING_MALIGNANCY_SCORE_BY_ANSWER = {
+    ANSWER_CERTAIN_BENIGN: 0.0,
+    ANSWER_LIKELY_BENIGN: 0.25,
+    ANSWER_UNCERTAIN: 0.5,
+    ANSWER_LIKELY_MALIGNANT: 0.75,
     ANSWER_CERTAIN_MALIGNANT: 1.0,
 }
 
@@ -67,9 +77,10 @@ def predicted_binary_for(answer_text: str) -> BinaryLabel | None:
     return PREDICTED_BINARY_BY_ANSWER.get(answer_text)
 
 
-def malignancy_score_for(answer_text: str) -> float | None:
-    """返回医生答案对应的恶性风险分值；非 FNA 答案返回 None。"""
-    return MALIGNANCY_SCORE_BY_ANSWER.get(answer_text)
+def malignancy_score_for(answer_text: str, *, teaching: bool = False) -> float | None:
+    """返回答案对应的恶性风险分值；teaching=True 用教学站权重。非 FNA 答案返回 None。"""
+    table = TEACHING_MALIGNANCY_SCORE_BY_ANSWER if teaching else MALIGNANCY_SCORE_BY_ANSWER
+    return table.get(answer_text)
 
 
 def is_uncertain_answer(answer_text: str) -> bool:

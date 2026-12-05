@@ -25,7 +25,6 @@ const RADIO_OPTIONS = {
   thyroid_learning: ["未接触", "学过部分章节", "系统学过"],
   stats_ebm_status: ["未修读", "在修", "已修完"],
   academic_rank: ["前 10%", "11%–30%", "31%–50%", "51%–70%", "70% 以后", "不清楚"],
-  scholarship_or_baoyan: ["有", "无"],
   thyroid_slides_viewed: ["0 张", "1–9 张", "≥10 张"],
   ptc_features_familiarity: [
     "完全没听说过",
@@ -429,7 +428,6 @@ function validateStep2() {
     ["thyroid_learning", "请选择甲状腺 / 内分泌内容学习程度"],
     ["stats_ebm_status", "请选择医学统计学 / 循证医学修读状态"],
     ["academic_rank", "请选择学习成绩在专业中的大致位置"],
-    ["scholarship_or_baoyan", "请选择是否获得过奖学金或保研资格"],
     ["thyroid_slides_viewed", "请选择甲状腺病理图像阅片量"],
     ["ptc_features_familiarity", "请选择对甲状腺乳头状癌典型镜下特征的认识程度"],
     ["microscope_experience", "请选择是否在显微镜下看过病理切片"],
@@ -515,7 +513,6 @@ async function handleSubmit(e) {
     ai_main_purpose: state.fields.ai_usage_freq === "从未使用" ? null : state.fields.ai_main_purpose,
     ai_attitude: state.ai_attitude.map(Number),
     academic_rank: state.fields.academic_rank,
-    scholarship_or_baoyan: state.fields.scholarship_or_baoyan,
     thyroid_slides_viewed: state.fields.thyroid_slides_viewed,
     ptc_features_familiarity: state.fields.ptc_features_familiarity,
     microscope_experience: state.fields.microscope_experience,

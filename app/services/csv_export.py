@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import (
     IMAGE_FEEDBACK_INCORRECT,
     IMAGE_FEEDBACK_UNCLEAR,
@@ -153,7 +154,9 @@ def stream_answers_csv(db: Session) -> Iterator[bytes]:
     for ans, a, u, t, q in rows:
         source_center, source_file_path = parse_source_note(q.note)
         truth_binary = truth_binary_for(q.ground_truth)
-        malignancy_score = malignancy_score_for(ans.answer_text)
+        malignancy_score = malignancy_score_for(
+            ans.answer_text, teaching=settings.is_teaching_site
+        )
         w.writerow([
             a.id, a.status, u.username, u.display_name or "",
             u.work_hospital or "", u.physician_title or "", u.career_stage or "",

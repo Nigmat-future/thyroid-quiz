@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
 from app.models import (
     IMAGE_FEEDBACK_INCORRECT,
@@ -294,7 +295,9 @@ def get_attempt_detail(
                 time_spent_seconds=answer.time_spent_seconds if answer else 0,
                 is_correct=is_answer_correct(answer_text, question.ground_truth),
                 truth_binary=truth_binary_for(question.ground_truth),
-                doctor_malignancy_score=malignancy_score_for(answer_text),
+                doctor_malignancy_score=malignancy_score_for(
+                    answer_text, teaching=settings.is_teaching_site
+                ),
                 source_center=source_center,
                 source_file_path=source_file_path,
                 pre_ai_answer_text=answer.pre_ai_answer_text if answer else None,

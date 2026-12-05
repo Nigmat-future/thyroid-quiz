@@ -741,8 +741,8 @@ def test_new_ux_navigation_lightbox_and_admin_matrix_assets() -> None:
     home_js = (web / "js" / "teach_home.js").read_text(encoding="utf-8")
     baseline_html = (web / "teach_baseline.html").read_text(encoding="utf-8")
     baseline_js = (web / "js" / "teach_baseline.js").read_text(encoding="utf-8")
-    assert "读片训练" in home_js
-    assert "病理小测" in home_js
+    assert "测试一" in home_js
+    assert "测试二" in home_js
     assert "/teach/baseline" in home_js
     assert "hasAnyAiBatch" in home_js
     assert "renderProtocol" in home_js
@@ -779,7 +779,6 @@ def _sample_baseline_payload(**overrides: object) -> dict[str, object]:
         # 1..6 = 4, 7..8 = 2 (反向后为 4), 9..10 = 5
         "ai_attitude": [4, 4, 4, 4, 4, 4, 2, 2, 5, 5],
         "academic_rank": "11%–30%",
-        "scholarship_or_baoyan": "有",
         "thyroid_slides_viewed": "1–9 张",
         "ptc_features_familiarity": "能辨认出部分",
         "microscope_experience": "实验课看过",
@@ -799,7 +798,10 @@ def test_baseline_submission_validation_and_csv_scoring(
     import io
 
     doc = _doctor(client, "base_stu", "g2_ai100")
-    assert doc.get("/teach/baseline").status_code == 200
+    baseline_page = doc.get("/teach/baseline")
+    assert baseline_page.status_code == 200
+    # 2026-12-05 删除第 14 题“是否获得过校级及以上奖学金或保研资格”
+    assert "scholarship_or_baoyan" not in baseline_page.text
     assert doc.get("/api/me").json()["baseline_completed"] is False
     assert doc.get("/api/teach/baseline").json()["completed"] is False
 
@@ -838,6 +840,7 @@ def test_baseline_submission_validation_and_csv_scoring(
     row = rows[0]
     assert row["username"] == "base_stu"
     assert row["trial_arm"] == "g2_ai100"
+    assert "scholarship_or_baoyan" not in row
     assert row["ai_att_dim1_usage_mean"] == "4.000"
     assert row["ai_att_dim2_trust_mean"] == "4.000"
     assert row["ai_att_dim3_critical_rev_mean"] == "4.000"
@@ -1146,7 +1149,7 @@ def test_anti_cheat_blur_away_device_logs_and_image_protection(
                 select(Question).where(Question.task_id == task.id).order_by(Question.id.asc())
             ).all()
         )
-        # 第 1 题留训练批 0，后 2 题放测试批 5（病理小测）
+        # 第 1 题留训练批 0，后 2 题放测试批 5（测试二）
         qs[1].batch_index = 5
         qs[2].batch_index = 5
         db.commit()

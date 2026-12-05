@@ -207,7 +207,6 @@ class BaselineSubmitInput(BaseModel):
     ai_attitude: list[int] = Field(min_length=10, max_length=10)
     # 四、学业情况
     academic_rank: str
-    scholarship_or_baoyan: str
     # 五、阅片与科研经验
     thyroid_slides_viewed: str
     ptc_features_familiarity: str
@@ -261,7 +260,6 @@ class BaselineSubmitInput(BaseModel):
             ("AI 工具使用频率", self.ai_usage_freq, BASELINE_AI_FREQ),
             ("是否用过医学影像 AI 辅助系统", self.used_medical_imaging_ai, BASELINE_YES_NO),
             ("学习成绩在专业中的大致位置", self.academic_rank, BASELINE_ACADEMIC_RANKS),
-            ("是否获得过奖学金或保研资格", self.scholarship_or_baoyan, BASELINE_YES_NO),
             ("甲状腺病理图像阅片量", self.thyroid_slides_viewed, BASELINE_SLIDES_VIEWED),
             ("甲状腺乳头状癌典型镜下特征", self.ptc_features_familiarity, BASELINE_PTC_FAMILIARITY),
             ("显微镜阅片经历", self.microscope_experience, BASELINE_MICROSCOPE_EXP),

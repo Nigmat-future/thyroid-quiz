@@ -6,10 +6,12 @@ import csv
 import io
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import select
 
+from app.config import settings
 from app.db import SessionLocal
 from app.models import ROLE_ADMIN, ROLE_AUTHOR, ROLE_DOCTOR, Answer, Attempt, User
 from app.services.attempt_metrics import (
@@ -76,6 +78,12 @@ def test_fna_auc_scores_follow_configured_risk_values() -> None:
     ]
 
     assert scores == [0.0, 0.3, 0.5, 0.7, 1.0]
+
+
+def test_teaching_site_scores_use_evenly_spaced_weights() -> None:
+    scores = [malignancy_score_for(answer, teaching=True) for answer in FNA_ANSWER_OPTIONS]
+
+    assert scores == [0.0, 0.25, 0.5, 0.75, 1.0]
 
 
 def test_fna_diagnostic_rates_exclude_uncertain_and_unanswered_cases() -> None:
@@ -156,7 +164,8 @@ def test_submit_persists_fna_binary_direction_correctness(client: TestClient) ->
     assert [answer.is_correct for answer in saved_answers] == [1, 1, 0]
 
 
-def test_csv_answers_export_uses_fna_binary_scores(client: TestClient) -> None:
+def _submit_two_likely_answers(client: TestClient) -> tuple[TestClient, int]:
+    """医生答一道“倾向不是癌”、一道“倾向是癌”并交卷；返回已登录的管理员和 attempt id。"""
     author = TestClient(client.app)
     _make_user(author, "author1", ROLE_AUTHOR)
     _login(author, "author1")
@@ -206,6 +215,11 @@ def test_csv_answers_export_uses_fna_binary_scores(client: TestClient) -> None:
     admin = TestClient(client.app)
     _make_user(admin, "root", ROLE_ADMIN)
     _login(admin, "root")
+    return admin, int(attempt["id"])
+
+
+def test_csv_answers_export_uses_fna_binary_scores(client: TestClient) -> None:
+    admin, _ = _submit_two_likely_answers(client)
     response = admin.get("/api/admin/exports/answers.csv")
     assert response.status_code == 200
 
@@ -215,3 +229,22 @@ def test_csv_answers_export_uses_fna_binary_scores(client: TestClient) -> None:
     assert {row["is_correct"] for row in rows} == {"1"}
     assert {row["source_center"] for row in rows} == {"重庆", "福建"}
     assert {row["time_spent_seconds"] for row in rows} == {"9", "14"}
+
+
+def test_teaching_site_exports_and_details_use_evenly_spaced_weights(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, attempt_id = _submit_two_likely_answers(client)
+    monkeypatch.setattr(settings, "site_profile", "teaching")
+
+    response = admin.get("/api/admin/exports/answers.csv")
+    assert response.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
+    assert {row["doctor_malignancy_score"] for row in rows} == {"0.25", "0.75"}
+
+    detail = admin.get(f"/api/admin/attempts/{attempt_id}")
+    assert detail.status_code == 200, detail.text
+    detail_rows = detail.json()["rows"]
+    assert {row["doctor_malignancy_score"] for row in detail_rows} == {0.25, 0.75}
+    # 只换分值刻度，判对与 AUC 不受影响
+    assert detail.json()["metrics"]["auc"] == 1.0
