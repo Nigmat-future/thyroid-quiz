@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import register_user, sample_user_profile
@@ -408,6 +409,44 @@ def test_init_admin_keeps_existing_admin_even_with_default_password(
     finally:
         settings.app_env = old_env
         settings.init_admin_password = old_password
+
+
+def test_init_admin_creates_extra_admins_with_complete_profile(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EXTRA_ADMINS 可幂等创建多个协管 admin 账号并补全 profile 字段。"""
+    import json
+
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import ROLE_ADMIN, User
+    from scripts.init_admin import main as init_admin_main
+
+    monkeypatch.setenv(
+        "EXTRA_ADMINS",
+        json.dumps(
+            [
+                {"username": "helper1", "password": "HelperStrong!1", "display_name": "协管员1"},
+                {"username": "helper2", "password": "HelperStrong!2", "display_name": "协管员2"},
+            ]
+        ),
+    )
+    assert init_admin_main() == 0
+    assert init_admin_main() == 0  # 重复执行幂等
+
+    with SessionLocal() as db:
+        for uname, disp in (("helper1", "协管员1"), ("helper2", "协管员2")):
+            u = db.scalar(select(User).where(User.username == uname))
+            assert u is not None
+            assert u.role == ROLE_ADMIN
+            assert u.display_name == disp
+            assert u.profile_complete is True
+            assert u.trial_arm is None
+
+    r = client.post("/api/auth/login", json={"username": "helper1", "password": "HelperStrong!1"})
+    assert r.status_code == 200
+    assert r.json()["role"] == ROLE_ADMIN
 
 
 def test_role_guard_rejects_doctor(client: TestClient) -> None:
