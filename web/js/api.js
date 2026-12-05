@@ -1,11 +1,40 @@
-// 统一的 fetch 封装：自动带 cookie + 抛业务错误。
+// 统一的 fetch 封装：自动带 cookie + 匿名设备标识 + 抛业务错误。
 // 所有页面通过 ESM import 复用。
+
+const DEVICE_ID_KEY = "thyromentor:device_id";
+let cachedDeviceId = "";
+
+export function getDeviceId() {
+  if (cachedDeviceId) return cachedDeviceId;
+  try {
+    const stored = localStorage.getItem(DEVICE_ID_KEY);
+    if (stored && stored.length >= 8) {
+      cachedDeviceId = stored.slice(0, 64);
+      return cachedDeviceId;
+    }
+    const fresh = (typeof crypto !== "undefined" && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+    localStorage.setItem(DEVICE_ID_KEY, fresh);
+    cachedDeviceId = fresh.slice(0, 64);
+    return cachedDeviceId;
+  } catch {
+    return "";
+  }
+}
+
+function baseHeaders() {
+  const headers = { Accept: "application/json" };
+  const devId = getDeviceId();
+  if (devId) headers["X-Device-Id"] = devId;
+  return headers;
+}
 
 export async function api(method, path, body) {
   const opts = {
     method,
     credentials: "same-origin",
-    headers: { Accept: "application/json" },
+    headers: baseHeaders(),
   };
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
@@ -44,7 +73,7 @@ export async function api(method, path, body) {
 }
 
 export function apiKeepalive(method, path, body) {
-  const headers = { Accept: "application/json" };
+  const headers = baseHeaders();
   const opts = {
     method,
     credentials: "same-origin",

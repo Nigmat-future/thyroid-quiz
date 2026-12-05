@@ -315,6 +315,10 @@ export function createLightbox({
     }
   }
 
+  image.draggable = false;
+  image.addEventListener("contextmenu", (event) => event.preventDefault());
+  image.addEventListener("dragstart", (event) => event.preventDefault());
+  stage.addEventListener("contextmenu", (event) => event.preventDefault());
   image.addEventListener("load", () => {
     lightboxRetryCount = 0;
     fit();

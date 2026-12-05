@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>病例作答 · ThyroMentor</title>
   <link rel="stylesheet" href="/static/styles.css?v=20260901a">
-  <link rel="stylesheet" href="/static/teach.css?v=20261204b">
+  <link rel="stylesheet" href="/static/teach.css?v=20261205b">
 </head>
 <body class="teach teach-quiz">
   <div class="page-backdrop"></div>
@@ -137,7 +137,7 @@
         <div class="image-grid single">
           <div class="image-stage">
             <button type="button" class="image-tile" id="image-tile" aria-label="放大查看图像">
-              <img id="question-image" alt="FNA 细胞学图像" loading="eager" fetchpriority="high" decoding="async">
+              <img id="question-image" alt="FNA 细胞学图像" draggable="false" loading="eager" fetchpriority="high" decoding="async">
             </button>
             <p class="image-loading hidden" id="image-loading" aria-live="polite">正在加载涂片图像…</p>
             <div class="image-error hidden" id="image-error" role="alert">
@@ -199,7 +199,7 @@
       <button type="button" class="lightbox-tool" id="actual-btn">1:1 原大</button>
       <button type="button" class="lightbox-close" id="lightbox-close">关闭 ✕</button>
     </div>
-    <div class="lightbox-stage" id="lightbox-stage"><img id="lightbox-image" alt=""></div>
+    <div class="lightbox-stage" id="lightbox-stage"><img id="lightbox-image" alt="" draggable="false"></div>
     <p class="lightbox-caption hidden" id="lightbox-caption"></p>
   </div>
 
@@ -272,6 +272,6 @@
   <script type="module" src="/static/js/teach_nav.js?v=20261127a"></script>
   <script type="module" src="/static/js/teach_sheet.js?v=20261127a"></script>
   <script type="module" src="/static/js/teach_layout.js?v=20261128b"></script>
-  <script type="module" src="/static/js/quiz.js?v=20261204b"></script>
+  <script type="module" src="/static/js/quiz.js?v=20261205b"></script>
 </body>
 </html>

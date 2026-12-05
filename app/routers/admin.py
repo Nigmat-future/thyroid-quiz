@@ -20,6 +20,7 @@ from app.models import (
     Task,
     User,
     UserBaseline,
+    UserDeviceLog,
     UserPostSurvey,
 )
 from app.routers.admin_attempts import admin_attempts_router
@@ -149,9 +150,10 @@ def delete_user(
     if user.id == actor.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能删除自己")
 
-    # 删该用户的基线表、后测问卷 + attempts + answers
+    # 删该用户的基线表、后测问卷、设备日志 + attempts + answers
     db.execute(delete(UserBaseline).where(UserBaseline.user_id == user_id))
     db.execute(delete(UserPostSurvey).where(UserPostSurvey.user_id == user_id))
+    db.execute(delete(UserDeviceLog).where(UserDeviceLog.user_id == user_id))
     attempt_ids = list(db.scalars(select(Attempt.id).where(Attempt.user_id == user_id)))
     if attempt_ids:
         db.execute(delete(AnswerFinalRevision).where(AnswerFinalRevision.attempt_id.in_(attempt_ids)))

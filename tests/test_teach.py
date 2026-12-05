@@ -1122,3 +1122,152 @@ def test_post_training_survey_hides_ai_section_for_no_ai_arm(
     assert row["fatigue_nrs"] == "6"
     assert row["perceived_gain"] == "3"
     assert row["most_helpful"] == "大量阅片积累的形态直觉"
+
+
+def test_anti_cheat_blur_away_device_logs_and_image_protection(
+    client: TestClient, teaching: None
+) -> None:
+    import csv
+    import io
+    from pathlib import Path
+
+    # 建一个包含训练批(0)和测试批(5)的任务，测试切屏/离焦与同设备多号无感记录（绝不拦截登录）
+    _setup(client)
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.models import Question, Task
+
+    with SessionLocal() as db:
+        task = db.scalar(select(Task).where(Task.code == "t1"))
+        assert task is not None
+        qs = list(
+            db.scalars(
+                select(Question).where(Question.task_id == task.id).order_by(Question.id.asc())
+            ).all()
+        )
+        # 第 1 题留训练批 0，后 2 题放测试批 5（病理小测）
+        qs[1].batch_index = 5
+        qs[2].batch_index = 5
+        db.commit()
+
+    # 两名学员共用同一台设备（shared_device）且在基线表填了相同姓名+院校（dup_baseline_name）
+    shared_dev = "device-shared-001"
+    stu_a = TestClient(client.app)
+    r_a = stu_a.post(
+        "/api/auth/register",
+        json={"username": "stu_a", "password": "secret123"},
+        headers={"X-Device-Id": shared_dev},
+    )
+    assert r_a.status_code == 201
+    assert stu_a.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
+    # stu_a 换第二台设备再登录：必须放行不拦截，但 distinct_devices 应记为 2
+    r_a2 = stu_a.post(
+        "/api/auth/login",
+        json={"username": "stu_a", "password": "secret123"},
+        headers={"X-Device-Id": "device-second-002"},
+    )
+    assert r_a2.status_code == 200
+
+    stu_b = TestClient(client.app)
+    r_b = stu_b.post(
+        "/api/auth/register",
+        json={"username": "stu_b", "password": "secret123"},
+        headers={"X-Device-Id": shared_dev},
+    )
+    assert r_b.status_code == 201
+    assert stu_b.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
+
+    # 把 stu_a 设为 g1_ai0，完成训练批(0)并提交，再在测试批(5)记录切屏与离焦时长
+    with SessionLocal() as db:
+        from app.models import User
+
+        ua = db.scalar(select(User).where(User.username == "stu_a"))
+        assert ua is not None
+        ua.trial_arm = "g1_ai0"
+        db.commit()
+
+    att0 = stu_a.post(
+        "/api/teach/attempts",
+        json={"task_code": "t1", "batch_index": 0, "mode": "independent"},
+    ).json()
+    for q in att0["questions"]:
+        stu_a.put(
+            f"/api/attempts/{att0['id']}/answers/{q['id']}",
+            json={
+                "answer_text": "良性",
+                "time_spent_seconds": 5,
+                "blur_count": 0,
+                "away_seconds": 0,
+            },
+        )
+        lock_res = stu_a.post(
+            f"/api/teach/attempts/{att0['id']}/questions/{q['id']}/lock",
+            json={"answer_text": "良性"},
+        )
+        assert lock_res.status_code == 200, lock_res.text
+    assert stu_a.post(f"/api/attempts/{att0['id']}/submit").status_code == 200
+
+    att5 = stu_a.post(
+        "/api/teach/attempts",
+        json={"task_code": "t1", "batch_index": 5, "mode": "independent"},
+    ).json()
+    q5_0 = att5["questions"][0]["id"]
+    q5_1 = att5["questions"][1]["id"]
+    put_res = stu_a.put(
+        f"/api/attempts/{att5['id']}/answers/{q5_0}",
+        json={
+            "answer_text": "恶性",
+            "time_spent_seconds": 10,
+            "blur_count": 3,
+            "away_seconds": 42,
+        },
+    )
+    assert put_res.status_code == 200
+    assert put_res.json()["blur_count"] == 3
+    assert put_res.json()["away_seconds"] == 42
+    stu_a.put(
+        f"/api/attempts/{att5['id']}/answers/{q5_1}",
+        json={
+            "answer_text": "良性",
+            "time_spent_seconds": 6,
+            "blur_count": 0,
+            "away_seconds": 0,
+        },
+    )
+
+    admin = TestClient(client.app)
+    _make_user(admin, "ac_admin", ROLE_ADMIN)
+    _login(admin, "ac_admin")
+
+    ans_rows = list(
+        csv.DictReader(io.StringIO(admin.get("/api/teach/export.csv").text.lstrip("\ufeff")))
+    )
+    q5_row = next(r for r in ans_rows if r["username"] == "stu_a" and int(r["question_id"]) == q5_0)
+    assert q5_row["blur_count"] == "3"
+    assert q5_row["away_seconds"] == "42"
+
+    qc_rows = list(
+        csv.DictReader(io.StringIO(admin.get("/api/teach/qc-summary.csv").text.lstrip("\ufeff")))
+    )
+    qc_a = next(r for r in qc_rows if r["username"] == "stu_a")
+    assert qc_a["blurred_questions"] == "1"
+    assert qc_a["total_blur_count"] == "3"
+    assert qc_a["total_away_seconds"] == "42"
+    assert qc_a["test_blurred_questions"] == "1"
+    assert qc_a["test_blur_rate"] == "0.5000"
+    assert qc_a["test_total_away_seconds"] == "42"
+    assert qc_a["distinct_devices"] == "2"
+    assert qc_a["shared_device_with_users"] == "stu_b"
+    assert qc_a["duplicate_baseline_name_users"] == "stu_b"
+    assert "shared_device" in qc_a["device_flag"]
+    assert "multi_device" in qc_a["device_flag"]
+    assert "dup_baseline_name" in qc_a["device_flag"]
+
+    # 前端防存图与无感设备头静态校验
+    web = Path(__file__).parents[1] / "web"
+    assert "X-Device-Id" in (web / "js" / "api.js").read_text(encoding="utf-8")
+    assert "beginAway" in (web / "js" / "quiz.js").read_text(encoding="utf-8")
+    assert "contextmenu" in (web / "js" / "lightbox.js").read_text(encoding="utf-8")
+    assert "-webkit-touch-callout: none" in (web / "teach.css").read_text(encoding="utf-8")
+    assert 'draggable="false"' in (web / "teach_quiz.html").read_text(encoding="utf-8")

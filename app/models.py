@@ -359,6 +359,12 @@ class Answer(Base):
     post_ai_zoom_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    blur_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    away_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     is_correct: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # AI 教学评估：查看 AI 建议那一刻的首答快照、查看时间、与 AI 不一致时的理由
     pre_ai_answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -446,6 +452,26 @@ class UserPostSurvey(Base):
         DateTime, server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship("User", foreign_keys=[user_id])
+
+
+class UserDeviceLog(Base):
+    """无感设备与登录轨迹日志（不拦登录，用于事后核查同设备多号 / 同账号多设备）。"""
+
+    __tablename__ = "user_device_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    device_id: Mapped[str] = mapped_column(String(64), nullable=False, default="", index=True)
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    user_agent: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False, default="visit")
+    created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False
     )
 

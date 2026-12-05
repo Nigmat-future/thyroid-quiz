@@ -15,7 +15,7 @@ import statistics
 from collections.abc import Iterator
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -43,6 +43,7 @@ from app.models import (
     Task,
     User,
     UserBaseline,
+    UserDeviceLog,
     UserPostSurvey,
 )
 from app.schemas import AnswerSnapshot, AttemptInProgress
@@ -62,6 +63,7 @@ from app.schemas_teach import (
 )
 from app.services.answers import to_snapshot
 from app.services.attempt_views import build_in_progress_view
+from app.services.device_log import record_device_event
 from app.services.fna import is_answer_correct
 from app.services.trial_arms import (
     ai_enabled_ids_for_attempt,
@@ -118,10 +120,12 @@ def _ai_question_ids(db: Session, task_id: int) -> set[int]:
 
 @teach_router.get("/tasks", response_model=list[dict])
 def list_teach_tasks(
+    request: Request,
     user: User = Depends(require_profile_complete),
     db: Session = Depends(get_db),
 ) -> list[dict]:
     """已发布任务 × 批次 × 模式的入口状态。学员首次进入时随机入组。"""
+    record_device_event(db, user_id=user.id, request=request, event_type="visit")
     if user.role == ROLE_DOCTOR and not user.trial_arm:
         if assign_trial_arm(db, user) is not None:
             db.commit()
@@ -1244,6 +1248,8 @@ _EXPORT_HEADER = [
     "zoom_count",
     "pre_ai_zoom_count",
     "post_ai_zoom_count",
+    "blur_count",
+    "away_seconds",
     "is_fast_response",
     "final_confirm_count",
     "final_revision_count",
@@ -1394,6 +1400,8 @@ def _export_rows(db: Session) -> Iterator[bytes]:
                 answer.zoom_count or 0,
                 answer.pre_ai_zoom_count or 0,
                 answer.post_ai_zoom_count or 0,
+                answer.blur_count or 0,
+                answer.away_seconds or 0,
                 _flag(bool(answer.answer_text) and (answer.time_spent_seconds or 0) < 2),
                 confirm_count,
                 revision_count,
@@ -1548,6 +1556,18 @@ _QC_EXPORT_HEADER = [
     "max_same_option_label",
     "final_revision_questions",
     "total_final_revisions",
+    "blurred_questions",
+    "blur_rate",
+    "total_blur_count",
+    "total_away_seconds",
+    "test_blurred_questions",
+    "test_blur_rate",
+    "test_total_away_seconds",
+    "distinct_devices",
+    "distinct_ips",
+    "shared_device_with_users",
+    "duplicate_baseline_name_users",
+    "device_flag",
 ]
 
 
@@ -1592,6 +1612,41 @@ def _export_qc_summary_rows(db: Session) -> Iterator[bytes]:
     users = list(
         db.scalars(select(User).where(User.role == ROLE_DOCTOR).order_by(User.id.asc())).all()
     )
+    doctor_usernames = {u.id: u.username for u in users}
+
+    # 设备 / IP 日志汇总（仅学员之间互相交叉检查，避免管理员自测污染）
+    devices_by_user: dict[int, set[str]] = {}
+    ips_by_user: dict[int, set[str]] = {}
+    users_by_device: dict[str, set[int]] = {}
+    for uid, dev_id, ip_addr in db.execute(
+        select(UserDeviceLog.user_id, UserDeviceLog.device_id, UserDeviceLog.ip_address)
+    ).all():
+        uid_int = int(uid)
+        if uid_int not in doctor_usernames:
+            continue
+        if dev_id:
+            devices_by_user.setdefault(uid_int, set()).add(dev_id)
+            users_by_device.setdefault(dev_id, set()).add(uid_int)
+        if ip_addr:
+            ips_by_user.setdefault(uid_int, set()).add(ip_addr)
+
+    # 基线表「姓名 + 院校」去重核查（辅助识别同人重注册 / 忘密码开新号）
+    users_by_name_school: dict[tuple[str, str], set[int]] = {}
+    name_school_by_user: dict[int, tuple[str, str]] = {}
+    for b in db.scalars(select(UserBaseline)).all():
+        if b.user_id not in doctor_usernames:
+            continue
+        try:
+            bdata = json.loads(b.payload_json or "{}")
+        except (TypeError, ValueError):
+            bdata = {}
+        name_norm = str(bdata.get("name") or "").strip().lower()
+        school_norm = str(bdata.get("school") or "").strip().lower()
+        if name_norm:
+            key = (name_norm, school_norm)
+            name_school_by_user[b.user_id] = key
+            users_by_name_school.setdefault(key, set()).add(b.user_id)
+
     rev_counts: dict[int, int] = {}
     for aid, cnt in db.execute(
         select(AnswerFinalRevision.answer_id, func.count(AnswerFinalRevision.id)).group_by(
@@ -1649,6 +1704,38 @@ def _export_qc_summary_rows(db: Session) -> Iterator[bytes]:
                 rev_q += 1
                 rev_total += cnt - 1
 
+        blur_q = sum(1 for _, _, a, _ in entries if (a.blur_count or 0) > 0)
+        blur_rate = f"{blur_q / total_ans:.4f}" if total_ans else ""
+        total_blurs = sum(int(a.blur_count or 0) for _, _, a, _ in entries)
+        total_away = sum(int(a.away_seconds or 0) for _, _, a, _ in entries)
+        test_entries = [a for b, _, a, _ in entries if batch_phase(b) == "test"]
+        test_blur_q = sum(1 for a in test_entries if (a.blur_count or 0) > 0)
+        test_blur_rate = f"{test_blur_q / len(test_entries):.4f}" if test_entries else ""
+        test_away = sum(int(a.away_seconds or 0) for a in test_entries)
+
+        u_devs = devices_by_user.get(user.id, set())
+        u_ips = ips_by_user.get(user.id, set())
+        shared_uids: set[int] = set()
+        for dev_id in u_devs:
+            shared_uids.update(users_by_device.get(dev_id, set()))
+        shared_uids.discard(user.id)
+        shared_names = sorted(doctor_usernames[i] for i in shared_uids if i in doctor_usernames)
+
+        dup_uids: set[int] = set()
+        ns_key = name_school_by_user.get(user.id)
+        if ns_key is not None:
+            dup_uids.update(users_by_name_school.get(ns_key, set()))
+            dup_uids.discard(user.id)
+        dup_names = sorted(doctor_usernames[i] for i in dup_uids if i in doctor_usernames)
+
+        flags: list[str] = []
+        if shared_names:
+            flags.append("shared_device")
+        if len(u_devs) > 1:
+            flags.append("multi_device")
+        if dup_names:
+            flags.append("dup_baseline_name")
+
         writer.writerow(
             [
                 user.id,
@@ -1674,6 +1761,18 @@ def _export_qc_summary_rows(db: Session) -> Iterator[bytes]:
                 streak_label,
                 rev_q,
                 rev_total,
+                blur_q,
+                blur_rate,
+                total_blurs,
+                total_away,
+                test_blur_q,
+                test_blur_rate,
+                test_away,
+                len(u_devs),
+                len(u_ips),
+                "|".join(shared_names),
+                "|".join(dup_names),
+                ";".join(flags),
             ]
         )
         yield flush()

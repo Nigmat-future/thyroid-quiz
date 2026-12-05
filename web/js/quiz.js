@@ -14,7 +14,7 @@ import {
   invalidatePreloadedImage,
   preloadUpcomingQuestionImages,
 } from "./image_preload.js?v=20261204a";
-import { createLightbox } from "./lightbox.js?v=20261204a";
+import { createLightbox } from "./lightbox.js?v=20261205b";
 import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261204a";
 import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
@@ -45,6 +45,7 @@ let highlightUnanswered = false;
 let lastSavedAt = null;
 let isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 let timePaused = false;
+let awayStartMs = null;
 let sessionModalOpen = false;
 let resolvingSession = false;
 let ignoreOptionClicksUntil = 0;
@@ -103,6 +104,8 @@ function ensureAnswer(questionId) {
       zoom_count: 0,
       pre_ai_zoom_count: 0,
       post_ai_zoom_count: 0,
+      blur_count: 0,
+      away_seconds: 0,
       ai_disagree_reason: "",
       pre_ai_answer_text: null,
       ai_revealed: false,
@@ -217,6 +220,8 @@ function persistLocal() {
       zoom_count: Math.max(0, cur.zoom_count || 0),
       pre_ai_zoom_count: Math.max(0, cur.pre_ai_zoom_count || 0),
       post_ai_zoom_count: Math.max(0, cur.post_ai_zoom_count || 0),
+      blur_count: Math.max(0, cur.blur_count || 0),
+      away_seconds: Math.max(0, cur.away_seconds || 0),
       ai_disagree_reason: cur.ai_disagree_reason || "",
       dirty: Boolean(cur.dirty),
     };
@@ -244,6 +249,8 @@ function mergeLocalBackup(store) {
     cur.zoom_count = Math.max(cur.zoom_count || 0, local.zoom_count || 0);
     cur.pre_ai_zoom_count = Math.max(cur.pre_ai_zoom_count || 0, local.pre_ai_zoom_count || 0);
     cur.post_ai_zoom_count = Math.max(cur.post_ai_zoom_count || 0, local.post_ai_zoom_count || 0);
+    cur.blur_count = Math.max(cur.blur_count || 0, local.blur_count || 0);
+    cur.away_seconds = Math.max(cur.away_seconds || 0, local.away_seconds || 0);
     cur.ai_disagree_reason = local.ai_disagree_reason || cur.ai_disagree_reason || "";
     markDirty(cur);
   }
@@ -354,6 +361,8 @@ async function load() {
       zoom_count: Math.max(0, a.zoom_count || 0),
       pre_ai_zoom_count: Math.max(0, a.pre_ai_zoom_count || 0),
       post_ai_zoom_count: Math.max(0, a.post_ai_zoom_count || 0),
+      blur_count: Math.max(0, a.blur_count || 0),
+      away_seconds: Math.max(0, a.away_seconds || 0),
       ai_disagree_reason: a.ai_disagree_reason || "",
       pre_ai_answer_text: a.pre_ai_answer_text ?? null,
       ai_revealed: Boolean(a.ai_revealed),
@@ -1185,6 +1194,8 @@ function collectDirtyBatch() {
       zoom_count: Math.max(0, cur.zoom_count || 0),
       pre_ai_zoom_count: Math.max(0, cur.pre_ai_zoom_count || 0),
       post_ai_zoom_count: Math.max(0, cur.post_ai_zoom_count || 0),
+      blur_count: Math.max(0, cur.blur_count || 0),
+      away_seconds: Math.max(0, cur.away_seconds || 0),
     };
     if (aiPanel) item.ai_disagree_reason = cur.ai_disagree_reason || "";
     items.push(item);
@@ -1206,6 +1217,8 @@ function applySavedSnapshots(snapshots, batch) {
     cur.zoom_count = Math.max(cur.zoom_count || 0, saved.zoom_count || 0);
     cur.pre_ai_zoom_count = Math.max(cur.pre_ai_zoom_count || 0, saved.pre_ai_zoom_count || 0);
     cur.post_ai_zoom_count = Math.max(cur.post_ai_zoom_count || 0, saved.post_ai_zoom_count || 0);
+    cur.blur_count = Math.max(cur.blur_count || 0, saved.blur_count || 0);
+    cur.away_seconds = Math.max(cur.away_seconds || 0, saved.away_seconds || 0);
     cur.ai_disagree_reason = saved.ai_disagree_reason || "";
     cur.pre_ai_answer_text = saved.pre_ai_answer_text ?? null;
     cur.ai_revealed = Boolean(saved.ai_revealed) || cur.ai_revealed;
@@ -1299,6 +1312,7 @@ function goTo(idx) {
     aiPanel?.clearPendingFinal?.(prevQ.id);
   }
   cancelAutoAdvance();
+  settleAway();
   accrueCurrentTime();
   persistLocal();
   if (isOffline) {
@@ -1360,8 +1374,33 @@ function boundedKeepaliveItems(items, priorityQuestionId) {
   return selected;
 }
 
+function beginAway() {
+  if (!attempt || attempt.status !== "in_progress" || !attempt.questions.length) return;
+  if (awayStartMs !== null) return;
+  awayStartMs = Date.now();
+  const q = currentQuestion();
+  if (!q) return;
+  const cur = ensureAnswer(q.id);
+  cur.blur_count = Math.min(500, (cur.blur_count || 0) + 1);
+  markDirty(cur);
+}
+
+function settleAway({ keepAway = false } = {}) {
+  if (awayStartMs === null) return;
+  const now = Date.now();
+  const elapsedAway = Math.max(0, Math.min(3600, Math.round((now - awayStartMs) / 1000)));
+  awayStartMs = keepAway ? now : null;
+  if (!attempt || !attempt.questions.length || elapsedAway <= 0) return;
+  const q = currentQuestion();
+  if (!q) return;
+  const cur = ensureAnswer(q.id);
+  cur.away_seconds = Math.min(36000, Math.max(0, cur.away_seconds || 0) + elapsedAway);
+  markDirty(cur);
+}
+
 function persistOnLeave() {
   if (!attempt) return;
+  settleAway({ keepAway: true });
   accrueCurrentTime();
   persistLocal();
   const { items } = collectDirtyBatch();
@@ -1565,8 +1604,28 @@ function bindControls() {
   });
   $("note-input")?.addEventListener("focus", cancelAutoAdvance);
 
+  const qImg = $("question-image");
+  if (qImg) {
+    qImg.draggable = false;
+    qImg.addEventListener("contextmenu", (event) => event.preventDefault());
+    qImg.addEventListener("dragstart", (event) => event.preventDefault());
+  }
+  $("image-tile")?.addEventListener("contextmenu", (event) => event.preventDefault());
+
   window.addEventListener("pagehide", persistOnLeave);
   window.addEventListener("beforeunload", persistOnLeave);
+  window.addEventListener("blur", () => {
+    pauseTimer();
+    beginAway();
+    persistLocal();
+    if (!isOffline && dirtyAnswerCount() > 0) {
+      saveQueue?.flushNow().catch(() => {});
+    }
+  });
+  window.addEventListener("focus", () => {
+    settleAway();
+    if (!document.hidden) resumeTimer();
+  });
   window.addEventListener("offline", () => {
     persistLocal();
     setNetworkState(true);
@@ -1589,11 +1648,13 @@ function bindControls() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       pauseTimer();
+      beginAway();
       persistLocal();
       if (!isOffline && dirtyAnswerCount() > 0) {
         saveQueue?.flushNow().catch(() => {});
       }
     } else {
+      settleAway();
       resumeTimer();
       const img = $("question-image");
       if (attempt && !isOffline && (imageHasError || (img && (!img.complete || img.naturalWidth === 0)))) {
@@ -1696,6 +1757,7 @@ function reportSubmitEvent(stage, outcome, stats, detail) {
 
 function openSubmitReview() {
   cancelAutoAdvance();
+  settleAway();
   accrueCurrentTime();
   persistLocal();
   flushSave({ includeTime: true }).then((saved) => {

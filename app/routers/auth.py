@@ -24,6 +24,7 @@ from app.schemas import (
     UserPublic,
 )
 from app.security import hash_password, verify_password
+from app.services.device_log import record_device_event
 from app.services.password_reset import (
     RESET_ADMIN_BLOCKED,
     RESET_MISMATCH,
@@ -118,6 +119,7 @@ def register(payload: UserCreate, request: Request, db: Session = Depends(get_db
     # 注册成功即自动登录
     request.session.clear()
     request.session["user_id"] = user.id
+    record_device_event(db, user_id=user.id, request=request, event_type="register")
     return user
 
 
@@ -131,6 +133,7 @@ def login(payload: UserLogin, request: Request, db: Session = Depends(get_db)) -
 
     request.session.clear()
     request.session["user_id"] = user.id
+    record_device_event(db, user_id=user.id, request=request, event_type="login")
     return user
 
 

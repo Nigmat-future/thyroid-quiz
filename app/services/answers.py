@@ -13,6 +13,7 @@ from app.models import MODE_AI_REVIEW, Answer, Attempt, Question, Task
 from app.schemas import AnswerInput, AnswerSnapshot, BulkAnswerItem
 
 MAX_QUESTION_SECONDS = 1800
+MAX_AWAY_SECONDS = 36000
 
 
 def to_snapshot(answer: Answer, *, final_confirm_count: int | None = None) -> AnswerSnapshot:
@@ -32,6 +33,8 @@ def to_snapshot(answer: Answer, *, final_confirm_count: int | None = None) -> An
         zoom_count=answer.zoom_count or 0,
         pre_ai_zoom_count=answer.pre_ai_zoom_count or 0,
         post_ai_zoom_count=answer.post_ai_zoom_count or 0,
+        blur_count=answer.blur_count or 0,
+        away_seconds=answer.away_seconds or 0,
         updated_at=answer.updated_at,
         pre_ai_answer_text=answer.pre_ai_answer_text,
         ai_revealed=answer.ai_revealed_at is not None,
@@ -103,6 +106,10 @@ def apply_answer_payload(
         existing.post_ai_zoom_count if existing else 0, payload.post_ai_zoom_count
     )
     zoom_total = max(zoom_total, pre_zoom + post_zoom)
+    blur_cnt = _capped_count(existing.blur_count if existing else 0, payload.blur_count)
+    away_sec = _capped_count(
+        existing.away_seconds if existing else 0, payload.away_seconds, cap=MAX_AWAY_SECONDS
+    )
     if existing is None:
         existing = Answer(
             attempt_id=attempt.id,
@@ -117,6 +124,8 @@ def apply_answer_payload(
             zoom_count=zoom_total,
             pre_ai_zoom_count=pre_zoom,
             post_ai_zoom_count=post_zoom,
+            blur_count=blur_cnt,
+            away_seconds=away_sec,
             ai_disagree_reason=payload.ai_disagree_reason or "",
             updated_at=now,
         )
@@ -138,6 +147,8 @@ def apply_answer_payload(
         existing.zoom_count = zoom_total
         existing.pre_ai_zoom_count = pre_zoom
         existing.post_ai_zoom_count = post_zoom
+        existing.blur_count = blur_cnt
+        existing.away_seconds = away_sec
         if payload.ai_disagree_reason is not None:
             existing.ai_disagree_reason = payload.ai_disagree_reason
         existing.updated_at = now

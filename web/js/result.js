@@ -239,6 +239,13 @@ function renderRows(res, rows, isTeaching) {
 
   root.querySelectorAll("button.result-img").forEach((btn) => {
     btn.addEventListener("click", () => lightbox.open(btn.dataset.img, { caption: btn.dataset.caption || "" }));
+    btn.addEventListener("contextmenu", (event) => event.preventDefault());
+    const img = btn.querySelector("img");
+    if (img) {
+      img.draggable = false;
+      img.addEventListener("dragstart", (event) => event.preventDefault());
+      img.addEventListener("contextmenu", (event) => event.preventDefault());
+    }
   });
 }
 

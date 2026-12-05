@@ -320,6 +320,8 @@ class AnswerInput(BaseModel):
     zoom_count: int | None = Field(default=None, ge=0)
     pre_ai_zoom_count: int | None = Field(default=None, ge=0)
     post_ai_zoom_count: int | None = Field(default=None, ge=0)
+    blur_count: int | None = Field(default=None, ge=0)
+    away_seconds: int | None = Field(default=None, ge=0)
     # None = 不改动（研究站与旧版前端不会带这个字段）
     ai_disagree_reason: str | None = Field(default=None, max_length=1000)
 
@@ -357,6 +359,8 @@ class AnswerSnapshot(BaseModel):
     zoom_count: int = 0
     pre_ai_zoom_count: int = 0
     post_ai_zoom_count: int = 0
+    blur_count: int = 0
+    away_seconds: int = 0
     updated_at: datetime
     pre_ai_answer_text: str | None = None
     ai_revealed: bool = False

@@ -4307,3 +4307,15 @@ body.teach {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
+
+/* 防止病理涂片被随手右键另存、拖拽或手机端长按保存（不影响点击放大与双指缩放） */
+.teach #question-image,
+.teach #lightbox-image,
+.teach .image-tile img,
+.teach .lightbox-stage img,
+.teach .result-img img {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
