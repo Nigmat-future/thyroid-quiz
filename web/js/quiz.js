@@ -15,7 +15,7 @@ import {
   preloadUpcomingQuestionImages,
 } from "./image_preload.js?v=20261204a";
 import { createLightbox } from "./lightbox.js?v=20261205b";
-import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261204a";
+import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261208a";
 import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
@@ -410,7 +410,7 @@ function initAiPanel(storedBackup) {
     let chip = MODE_LABELS[mode] || mode;
     if (attempt.phase === "test") chip = "测试二 · 独立判读";
     else if (attempt.phase === "training") {
-      chip = mode === "independent" ? "测试一 · 独立判读" : "测试一 · 含 AI 辅助";
+      chip = mode === "independent" ? "测试一 · 独立判读" : "测试一";
     }
     $("mode-chip").textContent = chip;
   }

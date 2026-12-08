@@ -234,10 +234,6 @@ export function createAiPanel({
       ${suggestion.rationale ? `<section class="ai-section"><h3>综合解析</h3><p class="ai-rationale">${escapeHtml(suggestion.rationale)}</p></section>` : ""}`;
   }
 
-  function footnote(suggestion) {
-    return `<p class="ai-footnote">${suggestion.model_name ? `由 ${escapeHtml(suggestion.model_name)} 离线校准冻结生成，` : ""}所有判读者看到的内容一致。AI 建议仅供参考，不替代你的独立判读。</p>`;
-  }
-
   // 窄屏用的紧凑 AI 卡：对照条 + 一排五档小柱 + 形态依据 + 可折叠的综合解析
   function readRationaleOpen() {
     try {
@@ -288,7 +284,7 @@ export function createAiPanel({
       : "";
     return `
       <div class="ai-inline-card">
-        <p class="ai-inline-title">ThyroMentor 辅助建议<span>仅供参考${confidence ? ` · 模型自述把握 ${confidence}` : ""}</span></p>
+        <p class="ai-inline-title">ThyroMentor 辅助建议${confidence ? `<span>模型自述把握 ${confidence}</span>` : ""}</p>
         ${compareStrip(question, suggestion)}
         ${miniProbColumns(suggestion.probabilities, suggestion.suggested_label)}
         ${features ? `<ul class="ai-mini-features">${features}</ul>` : ""}
@@ -336,7 +332,6 @@ export function createAiPanel({
         ${verdict}
         ${now !== suggestion.suggested_label ? `<button type="button" class="btn ai-adopt" id="ai-adopt-btn">采纳 AI 建议</button>` : ""}
       </section>
-      ${footnote(suggestion)}
     `);
     root.querySelector("#ai-adopt-btn")?.addEventListener("click", () => setAnswer(suggestion.suggested_label));
   }
@@ -358,7 +353,6 @@ export function createAiPanel({
         ${compareStrip(question, suggestion)}
         ${message ? `<p class="feedback" data-kind="error">${escapeHtml(message)}</p>` : ""}
         ${suggestionBlocks(suggestion)}
-        ${footnote(suggestion)}
       `);
       return;
     }
@@ -422,7 +416,6 @@ export function createAiPanel({
           <p class="ai-hint">确认后本题定稿不可再改（电脑端可按 <kbd>Enter</kbd> 确认）</p>
         </div>
       </section>
-      ${footnote(suggestion)}
     `);
 
     root.querySelectorAll("[data-final]").forEach((button) => {
@@ -475,7 +468,6 @@ export function createAiPanel({
       frame(`
         ${compareStrip(question, suggestion)}
         ${suggestionBlocks(suggestion)}
-        ${footnote(suggestion)}
       `);
       return;
     }
@@ -504,7 +496,6 @@ export function createAiPanel({
             ${nextStep.hint ? `<p class="ai-hint">${escapeHtml(nextStep.hint)}</p>` : ""}
           </div>` : ""}
       </section>
-      ${footnote(suggestion)}
     `);
     root.querySelector("#ai-next-btn")?.addEventListener("click", () => nextStep?.action?.());
   }
