@@ -1415,9 +1415,15 @@ h2 .chip {
   gap: var(--space-3);
   padding: 18px;
   background: rgba(11, 19, 17, 0.9);
+  /* 整个灯箱都不交给浏览器做页面缩放/双击放大：否则微信里双指落在工具栏或边距上会放大整页，
+     顶部「关闭」被挤出屏幕。图片缩放由 lightbox.js 自己处理。 */
+  touch-action: none;
+  overscroll-behavior: contain;
 }
 
 .lightbox-stage {
+  position: relative;
+  z-index: 1;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -1442,6 +1448,9 @@ h2 .chip {
 }
 
 .lightbox-toolbar {
+  /* 压在放大后的图片之上（部分安卓内核里 transform 的图层会溢出 overflow 裁剪） */
+  position: relative;
+  z-index: 2;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);

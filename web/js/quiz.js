@@ -14,8 +14,8 @@ import {
   invalidatePreloadedImage,
   preloadUpcomingQuestionImages,
 } from "./image_preload.js?v=20261204a";
-import { createLightbox } from "./lightbox.js?v=20261205b";
-import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261208a";
+import { createLightbox } from "./lightbox.js?v=20261219a";
+import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261219a";
 import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
@@ -425,6 +425,7 @@ function initAiPanel(storedBackup) {
     attempt,
     getAnswer: ensureAnswer,
     flush: flushAllDirty,
+    accrueTime: accrueCurrentTime,
     setAnswer: (value) => chooseAnswer(value, { force: true }),
     initialCache: loadAiSuggestionCache(attempt.id),
     onCacheSuggestion: (qid, suggestion) => saveAiSuggestionCache(attempt.id, qid, suggestion),
@@ -1220,7 +1221,8 @@ function applySavedSnapshots(snapshots, batch) {
     cur.blur_count = Math.max(cur.blur_count || 0, saved.blur_count || 0);
     cur.away_seconds = Math.max(cur.away_seconds || 0, saved.away_seconds || 0);
     cur.ai_disagree_reason = saved.ai_disagree_reason || "";
-    cur.pre_ai_answer_text = saved.pre_ai_answer_text ?? null;
+    // 迟到的保存回执可能早于解锁落库（首答快照为空）：不要用它抹掉已拿到的首答快照
+    cur.pre_ai_answer_text = saved.pre_ai_answer_text ?? cur.pre_ai_answer_text ?? null;
     cur.ai_revealed = Boolean(saved.ai_revealed) || cur.ai_revealed;
     cur.ai_final_confirmed = Boolean(saved.ai_final_confirmed) || cur.ai_final_confirmed;
     cur.first_locked = Boolean(saved.first_locked) || cur.first_locked;

@@ -132,6 +132,47 @@ def test_ai_review_requires_first_answer_and_snapshots_it(
     assert client.post(url).json()["pre_ai_answer_text"] == "良性"
 
 
+def test_ai_reveal_carries_first_answer_in_one_request(
+    client: TestClient, teaching: None
+) -> None:
+    """锁定首答、查看 AI 一次请求完成：首答随请求体提交，不必先等自动保存。"""
+    _, questions = _setup(client)
+    attempt = _start(client)
+    q0, q1 = questions[0]["id"], questions[1]["id"]
+    url0 = f"/api/teach/attempts/{attempt['id']}/questions/{q0}/ai"
+
+    # 不在选项里的首答：400，且不解锁
+    assert client.post(url0, json={"answer_text": "不确定X"}).status_code == 400
+    assert client.post(url0).status_code == 409
+
+    # 自动保存还没到（库里没有这题）也能一次解锁，首答即请求体里的答案
+    r = client.post(url0, json={"answer_text": "良性"})
+    assert r.status_code == 200, r.text
+    assert r.json()["pre_ai_answer_text"] == "良性"
+    assert r.json()["suggested_label"] == "恶性"
+
+    # 已解锁后再带别的答案：忽略，首答快照不变
+    r = client.post(url0, json={"answer_text": "恶性"})
+    assert r.status_code == 200
+    assert r.json()["pre_ai_answer_text"] == "良性"
+    # 迟到的自动保存（带着同一首答和计时）照常落库，不改判读
+    r = client.put(
+        f"/api/attempts/{attempt['id']}/answers/{q0}",
+        json={"answer_text": "良性", "time_spent_seconds": 12, "pre_ai_time_seconds": 12},
+    )
+    assert r.status_code == 200
+    assert r.json()["answer_text"] == "良性"
+    assert r.json()["pre_ai_time_seconds"] == 12
+    assert r.json()["ai_revealed"] is True
+
+    # 自动保存的旧首答与点击时的首答不同：以点击解锁时请求体里的为准
+    client.put(f"/api/attempts/{attempt['id']}/answers/{q1}", json={"answer_text": "恶性"})
+    url1 = f"/api/teach/attempts/{attempt['id']}/questions/{q1}/ai"
+    r = client.post(url1, json={"answer_text": "良性"})
+    assert r.status_code == 200
+    assert r.json()["pre_ai_answer_text"] == "良性"
+
+
 def test_ai_review_second_answer_supports_revisions_until_submit(
     client: TestClient, teaching: None
 ) -> None:

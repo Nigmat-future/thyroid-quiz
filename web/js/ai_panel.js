@@ -28,6 +28,7 @@ export function createAiPanel({
   attempt,
   getAnswer,
   flush,
+  accrueTime = () => {},
   setAnswer,
   onLockChange,
   onServerAnswer,
@@ -533,15 +534,33 @@ export function createAiPanel({
     revealing = question.id;
     frame(`<p class="ai-empty">正在解锁并加载 ThyroMentor 解析…</p>`);
     try {
-      if (saveFirst && !(await flush())) throw new Error("判读尚未保存成功，请检查网络后重试。");
-      const suggestion = await apiPost(
-        `/api/teach/attempts/${attempt.id}/questions/${question.id}/ai`,
-      );
+      // 首答随解锁请求一并提交（一次往返）：不再先等自动保存返回再解锁。
+      // 计时在点击这一刻切到「AI 后」；计时与遥测在解锁返回后交给保存队列补存。
+      let body;
+      if (saveFirst) {
+        const first = getAnswer(question.id).answer_text;
+        if (!first) throw new Error("请先选择首答，再查看 AI。");
+        accrueTime();
+        body = { answer_text: first };
+      }
+      let suggestion;
+      try {
+        suggestion = await apiPost(
+          `/api/teach/attempts/${attempt.id}/questions/${question.id}/ai`,
+          body,
+        );
+      } catch (err) {
+        // 没解锁成功、AI 没出现：这段等待仍算 AI 前；补存首答与计时后再报错
+        if (saveFirst) flush().catch(() => {});
+        throw err;
+      }
       cache.set(question.id, suggestion);
       onCacheSuggestion?.(question.id, suggestion);
       const answer = getAnswer(question.id);
       answer.ai_revealed = true;
       answer.pre_ai_answer_text = suggestion.pre_ai_answer_text;
+      // 先标记已解锁再补存：等待解锁返回的时间记入 AI 后，不污染 AI 前独立判读时长
+      if (saveFirst) flush().catch(() => {});
       lastRevealAt = Date.now();
       if (revealing === question.id) revealing = null;
       onLockChange();
@@ -557,10 +576,14 @@ export function createAiPanel({
     } catch (e) {
       if (revealing === question.id) revealing = null;
       if (mine !== token || current?.id !== question.id) return;
+      // 断网 / 超时时 fetch 抛的是英文 TypeError（Failed to fetch / Load failed）
+      const message = e?.status || !(e instanceof TypeError)
+        ? e?.message
+        : "网络不稳定，AI 解析没有加载出来，请重试。";
       if (mode === "ai_review" && !getAnswer(question.id).ai_revealed) {
-        renderLocked(question, e.message || "加载失败");
+        renderLocked(question, message || "加载失败");
       } else {
-        renderError(question, e.message || "AI 建议加载失败");
+        renderError(question, message || "AI 建议加载失败");
       }
     }
   }

@@ -15,7 +15,7 @@ import statistics
 from collections.abc import Iterator
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -50,6 +50,7 @@ from app.schemas import AnswerSnapshot, AttemptInProgress
 from app.schemas_teach import (
     POST_MOST_HELPFUL_AI_OPTION,
     AiCoverage,
+    AiRevealInput,
     AiSuggestionAdminItem,
     AiSuggestionImport,
     AiSuggestionImportResult,
@@ -510,10 +511,15 @@ def lock_first_answer(
 def reveal_ai_suggestion(
     attempt_id: int,
     question_id: int,
+    payload: AiRevealInput | None = Body(default=None),
     user: User = Depends(require_profile_complete),
     db: Session = Depends(get_db),
 ) -> AiSuggestionView:
-    """按模式放行 AI 建议，并记下首次查看时间与当时的首答。可重复调用。"""
+    """按模式放行 AI 建议，并记下首次查看时间与当时的首答。可重复调用。
+
+    请求体可带首答（answer_text）：首次解锁时与「锁定首答、记录 AI 前判读」在同一次提交里完成，
+    前端不必先等自动保存返回。已经解锁过的题，请求体里的首答一律忽略。
+    """
     attempt = _own_open_attempt(db, attempt_id, user)
     if attempt.mode == MODE_INDEPENDENT:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "独立作答模式不提供 AI 建议")
@@ -527,10 +533,18 @@ def reveal_ai_suggestion(
     if suggestion is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "该题暂无 AI 建议")
 
+    first_text = ((payload.answer_text if payload else None) or "").strip()
+    if first_text:
+        task = db.get(Task, attempt.task_id)
+        if task is None or first_text not in set(task.answer_options):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "答案不在选项列表里")
+
     answer = db.scalar(
         select(Answer).where(Answer.attempt_id == attempt.id, Answer.question_id == question.id)
     )
-    if attempt.mode == MODE_AI_REVIEW and (answer is None or not answer.answer_text):
+    if attempt.mode == MODE_AI_REVIEW and not first_text and (
+        answer is None or not answer.answer_text
+    ):
         raise HTTPException(status.HTTP_409_CONFLICT, "请先独立作答，再查看 AI 建议")
 
     if answer is None:
@@ -550,6 +564,9 @@ def reveal_ai_suggestion(
                 raise
     if answer.ai_revealed_at is None:
         now = datetime.utcnow()
+        if first_text and answer.first_locked_at is None:
+            answer.answer_text = first_text
+            answer.updated_at = now
         answer.ai_revealed_at = now
         answer.pre_ai_answer_text = answer.answer_text or None
         if answer.first_locked_at is None:

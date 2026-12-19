@@ -41,7 +41,7 @@ def test_quiz_exposes_save_timestamp_and_network_recovery() -> None:
     assert "preloadUpcomingQuestionImages" in source
     assert "lightbox.js" in source
     assert "lightboxDragStart.y" not in source
-    assert "v=20260901a" in html
+    assert "v=20261219a" in html
 
 
 def test_result_uses_shared_lightbox() -> None:
@@ -50,7 +50,7 @@ def test_result_uses_shared_lightbox() -> None:
 
     assert "lightbox.js" in source
     assert "lightboxDragStart.y" not in source
-    assert "v=20260901a" in html
+    assert "v=20261219a" in html
 
 
 def test_quiz_navigation_does_not_wait_on_the_network() -> None:

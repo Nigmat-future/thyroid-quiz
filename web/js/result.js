@@ -1,6 +1,6 @@
 import { apiGet, apiPost } from "./api.js";
 import { MODE_LABELS } from "./ai_panel.js?v=20261208a";
-import { createLightbox } from "./lightbox.js?v=20260901a";
+import { createLightbox } from "./lightbox.js?v=20261219a";
 import { requireLoggedInWithProfile } from "./profile.js";
 import { applyTeachingSiteChrome } from "./site_brand.js";
 

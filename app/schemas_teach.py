@@ -35,6 +35,15 @@ class FinalAnswerInput(BaseModel):
     answer_text: str = Field(min_length=1, max_length=64)
 
 
+class AiRevealInput(BaseModel):
+    """锁定首答并查看 AI：首答随同一个请求提交，省掉先保存、再解锁的一次往返。
+
+    可省略（旧版前端不带请求体），此时沿用库里已自动保存的首答。
+    """
+
+    answer_text: str | None = Field(default=None, max_length=64)
+
+
 class AiSuggestionView(BaseModel):
     """判读者查看 AI 建议时拿到的内容；不含标准答案。"""
 

@@ -67,6 +67,29 @@ export function pinchTransform({
   };
 }
 
+/**
+ * 页面整体被双指放大时（微信内置浏览器会把灯箱外的双指当成页面缩放），fixed 的灯箱仍贴着
+ * 布局视口，顶部工具栏和「关闭」被挤出可见区。返回应把灯箱钉到的可见区矩形；未放大时返回 null。
+ */
+export function pinnedOverlayRect(viewport) {
+  if (!viewport || !(viewport.scale > 1.01)) return null;
+  return {
+    left: viewport.offsetLeft || 0,
+    top: viewport.offsetTop || 0,
+    width: viewport.width,
+    height: viewport.height,
+  };
+}
+
+/** 灯箱打开期间临时禁止页面缩放；返回恢复用的原 content。 */
+export function lockedViewportContent(content) {
+  const kept = String(content || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part && !/^(maximum-scale|user-scalable)\s*=/i.test(part));
+  return [...kept, "maximum-scale=1", "user-scalable=no"].join(", ");
+}
+
 export function createLightbox({
   overlay,
   stage,
@@ -96,6 +119,67 @@ export function createLightbox({
   let currentBaseUrl = "";
   let lightboxRetryCount = 0;
   let lightboxRetryTimer = null;
+  let savedViewportContent = null;
+  const visualViewport = typeof window !== "undefined" ? window.visualViewport : null;
+  const viewportMeta = typeof document !== "undefined"
+    ? document.querySelector('meta[name="viewport"]')
+    : null;
+
+  function cancelGesture(event) {
+    event.preventDefault();
+  }
+
+  function blockMultiTouch(event) {
+    if (event.touches && event.touches.length > 1) event.preventDefault();
+  }
+
+  function clearPinnedRect() {
+    for (const prop of ["inset", "left", "top", "width", "height"]) {
+      overlay.style.removeProperty(prop);
+    }
+  }
+
+  function syncToVisualViewport() {
+    if (overlay.classList.contains("hidden")) return;
+    const rect = pinnedOverlayRect(visualViewport);
+    if (!rect) {
+      clearPinnedRect();
+      return;
+    }
+    overlay.style.inset = "auto";
+    overlay.style.left = `${rect.left}px`;
+    overlay.style.top = `${rect.top}px`;
+    overlay.style.width = `${rect.width}px`;
+    overlay.style.height = `${rect.height}px`;
+  }
+
+  // 打开期间：灯箱内的双指只缩放图片，不缩放页面（安卓微信认 viewport，iOS 认 gesture 事件）；
+  // 万一页面已被放大，把灯箱钉在可见区内，「关闭」始终看得见。
+  function lockPageZoom() {
+    if (viewportMeta && savedViewportContent === null) {
+      savedViewportContent = viewportMeta.getAttribute("content") || "";
+      viewportMeta.setAttribute("content", lockedViewportContent(savedViewportContent));
+    }
+    document.addEventListener("gesturestart", cancelGesture, { passive: false });
+    document.addEventListener("gesturechange", cancelGesture, { passive: false });
+    overlay.addEventListener("touchmove", blockMultiTouch, { passive: false });
+    visualViewport?.addEventListener("resize", syncToVisualViewport);
+    visualViewport?.addEventListener("scroll", syncToVisualViewport);
+    syncToVisualViewport();
+  }
+
+  function unlockPageZoom() {
+    if (viewportMeta && savedViewportContent !== null) {
+      viewportMeta.setAttribute("content", savedViewportContent);
+    }
+    savedViewportContent = null;
+    document.removeEventListener("gesturestart", cancelGesture);
+    document.removeEventListener("gesturechange", cancelGesture);
+    overlay.removeEventListener("touchmove", blockMultiTouch);
+    visualViewport?.removeEventListener("resize", syncToVisualViewport);
+    visualViewport?.removeEventListener("scroll", syncToVisualViewport);
+    clearPinnedRect();
+  }
 
   function updateScaleLabel() {
     if (!scaleLabel) return;
@@ -209,6 +293,7 @@ export function createLightbox({
     image.src = url;
     overlay.classList.remove("hidden");
     overlay.setAttribute("aria-hidden", "false");
+    lockPageZoom();
     if (image.complete && image.naturalWidth > 0) fit();
   }
 
@@ -220,6 +305,7 @@ export function createLightbox({
     resetPointers();
     overlay.classList.add("hidden");
     overlay.setAttribute("aria-hidden", "true");
+    unlockPageZoom();
   }
 
   function onPointerDown(event) {
