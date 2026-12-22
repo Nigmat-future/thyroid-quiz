@@ -27,6 +27,7 @@ flowchart TB
     Home["index.html"] --> HomeJS["js/home.js"]
     Baseline["teach_baseline.html"] --> Guide["/teach/guide · teach_guide.js"]
     TeachQuiz["teach_quiz.html · quiz.js"] --> Guide
+    Guide --> GuideData["teach_guide_data.js · 图例分组及配对"]
     Guide --> TeachAPI["routers/teach.py · 教学图"]
     Quiz["quiz.html"] --> QuizJS["js/quiz.js"]
     Result["result.html"] --> ResultJS["js/result.js"]

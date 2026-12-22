@@ -105,6 +105,8 @@ export function createLightbox({
   onNext,
   scaleLabel,
   captionEl,
+  onClose,
+  fitToStage = false,
   getViewport = () => ({ width: window.innerWidth, height: window.innerHeight }),
 } = {}) {
   let scale = 1;
@@ -117,6 +119,7 @@ export function createLightbox({
   let movedSignificantly = false;
   let lastTap = null;
   let currentBaseUrl = "";
+  let initialView = null;
   let lightboxRetryCount = 0;
   let lightboxRetryTimer = null;
   let savedViewportContent = null;
@@ -207,13 +210,29 @@ export function createLightbox({
   function fit() {
     if (!image.naturalWidth || !image.naturalHeight) return;
     const view = getViewport();
-    const maxW = view.width * 0.94;
-    const maxH = view.height * 0.80;
+    const maxW = fitToStage ? stage.clientWidth : view.width * 0.94;
+    const maxH = fitToStage ? stage.clientHeight : view.height * 0.80;
     fitScale = Math.min(maxW / image.naturalWidth, maxH / image.naturalHeight, 1);
     scale = fitScale;
     offset = { x: 0, y: 0 };
     image.style.width = `${image.naturalWidth}px`;
     image.style.height = `${image.naturalHeight}px`;
+    apply();
+  }
+
+  // 教学图可指定起始观察点（相对图像中心的原图像素）。适应窗口仍恢复整图。
+  function openView() {
+    fit();
+    if (!initialView) return;
+    scale = clampScale(Math.max(fitScale, initialView.scale));
+    const center = (point, size, visible) => {
+      const limit = Math.max(0, (size * scale - visible) / 2);
+      return Math.max(-limit, Math.min(limit, -point * scale));
+    };
+    offset = {
+      x: center(initialView.x, image.naturalWidth, stage.clientWidth),
+      y: center(initialView.y, image.naturalHeight, stage.clientHeight),
+    };
     apply();
   }
 
@@ -281,6 +300,7 @@ export function createLightbox({
       lightboxRetryTimer = null;
     }
     currentBaseUrl = url || "";
+    initialView = options.initialView;
     lightboxRetryCount = 0;
     lastTap = null;
     setCaption(options.caption || "");
@@ -294,7 +314,7 @@ export function createLightbox({
     overlay.classList.remove("hidden");
     overlay.setAttribute("aria-hidden", "false");
     lockPageZoom();
-    if (image.complete && image.naturalWidth > 0) fit();
+    if (image.complete && image.naturalWidth > 0) openView();
   }
 
   function close() {
@@ -306,6 +326,7 @@ export function createLightbox({
     overlay.classList.add("hidden");
     overlay.setAttribute("aria-hidden", "true");
     unlockPageZoom();
+    onClose?.();
   }
 
   function onPointerDown(event) {
@@ -407,7 +428,7 @@ export function createLightbox({
   stage.addEventListener("contextmenu", (event) => event.preventDefault());
   image.addEventListener("load", () => {
     lightboxRetryCount = 0;
-    fit();
+    openView();
   });
   image.addEventListener("error", () => {
     if (overlay.classList.contains("hidden") || !currentBaseUrl || lightboxRetryCount >= 2) return;

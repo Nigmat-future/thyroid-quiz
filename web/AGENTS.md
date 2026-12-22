@@ -14,7 +14,7 @@
 | `result.html` | `js/result.js` | 分数、逐题结果和历史解释 |
 | `author.html`, `author_task.html` | `js/author.js` | 题库和图片维护 |
 | `admin.html` | `js/admin.js` | 用户、attempt、统计与导出 |
-| `teach_guide.html` | `js/teach_guide.js`、`teach_guide.css` | 基线后独立教学页和答题中复习共用，图片部署见 `docs/TEACHING-SITE.md` |
+| `teach_guide.html` | `js/teach_guide.js`、`js/teach_guide_data.js`、`teach_guide.css` | 基线后与答题中共用单图和良恶对照，图片部署见 `docs/TEACHING-SITE.md` |
 | `teach_home.html`, `teach_quiz.html` | `js/teach_home.js`, `js/ai_panel.js`, `js/teach_sheet.js`, `teach.css` | AI 教学评估站首页与作答页；作答逻辑复用 `js/quiz.js`，DOM id 必须与 `quiz.html` 保持一致 |
 | 全站 | `js/api.js`, `styles.css` | fetch/session 处理和统一视觉系统 |
 

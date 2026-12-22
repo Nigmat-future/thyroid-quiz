@@ -22,6 +22,11 @@ uv run uvicorn app.main:app --port 8001
 测试一、测试二的所有组都可在原作答页打开同一套图例。复习时暂停单题及 AI 前后计时，
 保留首答和待确认终答，教学图放大不写入题图放大计数。不新增完成门槛或学习记录。
 
+`web/js/teach_guide_data.js` 按材料编号区分良性（01–02）和恶性（03–10，甲状腺乳头状癌示例）。
+单图页的对照入口按 `reference` 选取另一类图，对照页可独立切换两栏，返回单图时保留原来的阅读位置。
+点击图像可放大所选区域，点「适应窗口」查看整图。手机可横滑切图或从「选图」目录直达。
+新增或更换图例时同步核对文件编号、类别、图注和配对，并运行 `tests/test_teach_guide.py`。
+
 图片与数据库及题图分开维护。将最终版 Word 中 `word/media/` 的十个文件按原名
 放入 `STORAGE_DIR` 的同级目录 `reading-guide-v1/`（生产为 `/data/reading-guide-v1/`）。
 第 9 张为 `image9.png`，其余为 `image1.jpeg` 至 `image10.jpeg` 中的对应编号。

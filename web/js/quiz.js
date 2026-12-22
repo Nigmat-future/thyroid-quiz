@@ -14,7 +14,7 @@ import {
   invalidatePreloadedImage,
   preloadUpcomingQuestionImages,
 } from "./image_preload.js?v=20261204a";
-import { createLightbox } from "./lightbox.js?v=20261219a";
+import { createLightbox } from "./lightbox.js?v=20261222b";
 import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261222a";
 import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
@@ -1557,7 +1557,7 @@ function bindReadingGuide() {
     if (!guideDialog.childElementCount) {
       button.disabled = true;
       try {
-        const { mountGuide } = await import("./teach_guide.js?v=20261222a");
+        const { mountGuide } = await import("./teach_guide.js?v=20261222b");
         mountGuide(guideDialog);
       } catch {
         setQuizFeedback("阅片教学加载失败，请检查网络后重试。");
@@ -1575,7 +1575,7 @@ function bindReadingGuide() {
   });
   // 手机系统返回键只收起教学，不卸载尚未确认的作答。
   window.addEventListener("popstate", () => {
-    if (guideDialog.open) guideDialog.close();
+    if (guideDialog.open && !history.state?.readingGuide) guideDialog.close();
   });
   guideDialog.addEventListener("close", () => {
     if (history.state?.readingGuide) history.back();
