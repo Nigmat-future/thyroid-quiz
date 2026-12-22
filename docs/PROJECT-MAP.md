@@ -25,6 +25,9 @@ flowchart LR
 flowchart TB
     Login["login/register.html"] --> AuthJS["js/auth.js"]
     Home["index.html"] --> HomeJS["js/home.js"]
+    Baseline["teach_baseline.html"] --> Guide["/teach/guide · teach_guide.js"]
+    TeachQuiz["teach_quiz.html · quiz.js"] --> Guide
+    Guide --> TeachAPI["routers/teach.py · 教学图"]
     Quiz["quiz.html"] --> QuizJS["js/quiz.js"]
     Result["result.html"] --> ResultJS["js/result.js"]
     Author["author*.html"] --> AuthorJS["js/author.js"]

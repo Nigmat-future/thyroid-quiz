@@ -832,6 +832,41 @@ def _sample_baseline_payload(**overrides: object) -> dict[str, object]:
     return base
 
 
+def test_guide_unavailable_on_research_site(client: TestClient) -> None:
+    assert client.get("/teach/guide").status_code == 404
+    assert client.get("/api/teach/guide/images/1").status_code == 404
+
+
+def test_guide_requires_baseline_and_only_serves_ten_images(
+    client: TestClient, teaching: None, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    route = "/api/teach/guide/images/"
+    monkeypatch.setattr(settings, "storage_dir", tmp_path / "storage")
+    folder = tmp_path / "reading-guide-v1"
+    folder.mkdir()
+    assert client.get("/teach/guide", follow_redirects=False).headers["location"] == "/login"
+    assert client.get(route + "1").status_code == 401
+    doc = _doctor(client, "guide_student", "g1_ai0")
+    page = doc.get("/teach/guide", follow_redirects=False)
+    assert page.headers["location"] == "/teach/baseline"
+    assert doc.get(route + "1").status_code == 403
+    assert doc.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
+    assert "teach_guide.js" in doc.get("/teach/guide").text
+    assert "/teach/guide" in doc.get("/").text
+    assert "review-guide" in doc.get("/teach/quiz/1").text
+    assert doc.get(route + "1").status_code == 404
+    for i in range(1, 11):
+        ext = "png" if i == 9 else "jpeg"
+        (folder / f"image{i}.{ext}").write_bytes(bytes([i]))
+        image = doc.get(route + str(i))
+        assert image.content == bytes([i])
+        assert image.headers["content-type"] == f"image/{ext}"
+        assert "private" in image.headers["cache-control"]
+    (folder / "image11.jpeg").write_bytes(b"outside")
+    assert doc.get(route + "11").status_code == 404
+    assert doc.get(route + "0").status_code == 404
+
+
 def test_baseline_submission_validation_and_csv_scoring(
     client: TestClient, teaching: None
 ) -> None:

@@ -61,7 +61,7 @@ rail?.addEventListener("click", () => setCollapsed(false));
 collapseBtn?.addEventListener("click", () => setCollapsed(true));
 document.addEventListener("keydown", (e) => {
   if (e.key !== "[" || e.altKey || e.ctrlKey || e.metaKey || isTyping(e.target)) return;
-  if (document.querySelector(".modal:not(.hidden), .lightbox:not(.hidden)")) return;
+  if (document.querySelector(".modal:not(.hidden), .lightbox:not(.hidden), dialog[open]")) return;
   if (window.matchMedia?.("(max-width: 1000px)").matches) return;
   e.preventDefault();
   setCollapsed(!shell?.classList.contains("side-collapsed"));

@@ -5,13 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import Scope
 
+from app.auth import get_optional_user
 from app.config import PROJECT_ROOT, settings
+from app.models import ROLE_DOCTOR, User
 from app.routers.admin import admin_router
 from app.routers.attempts import attempts_router
 from app.routers.auth import auth_router, me_router
@@ -115,6 +117,17 @@ def create_app() -> FastAPI:
     async def _register() -> FileResponse:
         name = "teach_register.html" if settings.is_teaching_site else "register.html"
         return FileResponse(WEB_ROOT / name, headers={"Cache-Control": HTML_CACHE_CONTROL})
+
+    @app.get("/teach/guide", include_in_schema=False)
+    def reading_guide(user: User | None = Depends(get_optional_user)) -> Response:
+        if not settings.is_teaching_site:
+            raise HTTPException(404)
+        headers = {"Cache-Control": "private, no-store"}
+        if user is None:
+            return RedirectResponse("/login", headers=headers)
+        if user.role == ROLE_DOCTOR and not user.baseline_completed:
+            return RedirectResponse("/teach/baseline", headers=headers)
+        return FileResponse(WEB_ROOT / "teach_guide.html", headers=headers)
 
     app.add_api_route("/", _home, include_in_schema=False, methods=["GET"])
     app.add_api_route(

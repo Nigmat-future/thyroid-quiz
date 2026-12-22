@@ -32,7 +32,7 @@
     <header class="baseline-head">
       <p class="home-kicker">AI 辅助甲状腺乳头状癌病理图像判读研究 · 实验前填写</p>
       <h1>受试者知情同意与基线信息表</h1>
-      <p class="baseline-sub">约需 3–4 分钟，填写进度自动暂存本机，完成后即可进入图像判读任务。</p>
+      <p class="baseline-sub">约需 3–4 分钟，填写进度自动暂存本机，完成后先学习阅片要点，再进入病例作答。</p>
     </header>
 
     <ol class="baseline-stepper" id="baseline-stepper" aria-label="填写步骤">
@@ -45,6 +45,7 @@
       <h2>已完成知情同意与基线信息填写</h2>
       <p class="brand-copy" id="baseline-done-meta">你的基线资料已安全记录，现在可以直接进入图像判读工作台。</p>
       <div class="actions">
+        <a href="/teach/guide" class="btn">阅片教学</a>
         <a href="/" class="btn btn-primary">进入病例作答工作台</a>
       </div>
     </section>
@@ -268,13 +269,13 @@
         <p class="feedback" id="step3-feedback"></p>
         <div class="baseline-actions">
           <button type="button" class="btn" id="step3-prev-btn">← 返回上一步</button>
-          <button type="submit" class="btn btn-primary" id="baseline-submit-btn">提交基线信息，进入病例作答</button>
+          <button type="submit" class="btn btn-primary" id="baseline-submit-btn">提交基线信息，进入阅片教学</button>
         </div>
       </section>
     </form>
   </main>
 
   <script type="module" src="/static/js/teach_nav.js?v=20261127a"></script>
-  <script type="module" src="/static/js/teach_baseline.js?v=20261205a"></script>
+  <script type="module" src="/static/js/teach_baseline.js?v=20261222a"></script>
 </body>
 </html>

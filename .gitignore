@@ -18,6 +18,7 @@ data/
 storage/
 !storage/.gitkeep
 storage_teach/
+reading-guide-v1/
 *.db
 *.db-journal
 *.db-wal

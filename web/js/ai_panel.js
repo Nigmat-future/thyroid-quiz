@@ -830,6 +830,7 @@ export function createAiPanel({
   return {
     mode,
     inlineDecision,
+    get busy() { return confirming || revealing !== null; },
     keepsReaderOnQuestion: mode !== "independent",
     show,
     pendingFinalOf,

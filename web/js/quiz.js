@@ -15,11 +15,12 @@ import {
   preloadUpcomingQuestionImages,
 } from "./image_preload.js?v=20261204a";
 import { createLightbox } from "./lightbox.js?v=20261219a";
-import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261219a";
+import { createAiPanel, MODE_LABELS } from "./ai_panel.js?v=20261222a";
 import { createSaveQueue } from "./save_queue.js";
 import { requireLoggedInWithProfile } from "./profile.js";
 
 const $ = (id) => document.getElementById(id);
+const guideDialog = $("guide-dialog");
 const attemptId = Number(location.pathname.split("/").filter(Boolean).pop() || 0);
 
 let attempt = null;
@@ -1025,7 +1026,7 @@ function renderQuestion(idx) {
   currentIdx = idx;
   questionEnterAt = Date.now();
   lastInputAt = Date.now();
-  timePaused = Boolean(document.hidden);
+  timePaused = Boolean(document.hidden || guideDialog?.open);
   persistLocal();
   const q = currentQuestion();
   const cur = ensureAnswer(q.id);
@@ -1419,6 +1420,7 @@ function pauseTimer() {
 }
 
 function resumeTimer() {
+  if (guideDialog?.open) return;
   timePaused = false;
   questionEnterAt = Date.now();
   lastInputAt = Date.now();
@@ -1542,7 +1544,48 @@ function jumpToFirstPending() {
   setQuizFeedback("本批全部题目已完成，可以直接点击提交。", "success");
 }
 
+function bindReadingGuide() {
+  const button = $("review-guide");
+  if (!guideDialog || !button) return;
+  button.disabled = false;
+  button.addEventListener("click", async () => {
+    if (guideDialog.open) return;
+    if (locking || aiPanel?.busy || isSubmitting) {
+      setQuizFeedback("正在处理本题，请稍后再打开阅片教学。");
+      return;
+    }
+    if (!guideDialog.childElementCount) {
+      button.disabled = true;
+      try {
+        const { mountGuide } = await import("./teach_guide.js?v=20261222a");
+        mountGuide(guideDialog);
+      } catch {
+        setQuizFeedback("阅片教学加载失败，请检查网络后重试。");
+        return;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    if (locking || aiPanel?.busy || isSubmitting || sessionModalOpen) return;
+    cancelAutoAdvance();
+    pauseTimer();
+    persistLocal();
+    guideDialog.showModal();
+    history.pushState({ readingGuide: true }, "");
+  });
+  // 手机系统返回键只收起教学，不卸载尚未确认的作答。
+  window.addEventListener("popstate", () => {
+    if (guideDialog.open) guideDialog.close();
+  });
+  guideDialog.addEventListener("close", () => {
+    if (history.state?.readingGuide) history.back();
+    if (!document.hidden) resumeTimer();
+    button.focus({ preventScroll: true });
+  });
+}
+
 function bindControls() {
+  bindReadingGuide();
   $("prev-btn").addEventListener("click", () => { goTo(currentIdx - 1); });
   $("next-btn").addEventListener("click", () => { goTo(currentIdx + 1); });
   $("save-btn").addEventListener("click", async () => {
@@ -1683,7 +1726,7 @@ function bindControls() {
   }, HEARTBEAT_MS);
 
   document.addEventListener("keydown", (e) => {
-    if (isEditableTarget(e.target) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (guideDialog?.open || isEditableTarget(e.target) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (!$("lightbox").classList.contains("hidden")) {
       if (e.key === "Escape" || e.key.toLowerCase() === "z") lightbox?.close();
       return;

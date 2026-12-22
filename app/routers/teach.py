@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from datetime import datetime
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -85,6 +85,21 @@ def _require_teaching_site() -> None:
 teach_router = APIRouter(
     prefix="/api/teach", tags=["teach"], dependencies=[Depends(_require_teaching_site)]
 )
+
+
+@teach_router.get("/guide/images/{number}", response_class=FileResponse)
+def guide_image(number: int, user: User = Depends(get_current_user)) -> FileResponse:
+    if user.role == ROLE_DOCTOR and not user.baseline_completed:
+        raise HTTPException(403, "请先完成基线表")
+    if not 1 <= number <= 10:
+        raise HTTPException(404)
+    # 独立于题库和 /storage 通用图片路由，沿用 Word 内嵌图片编号。
+    folder = settings.storage_dir.parent / "reading-guide-v1"
+    suffix = "png" if number == 9 else "jpeg"
+    path = folder / f"image{number}.{suffix}"
+    if not path.is_file():
+        raise HTTPException(404, "教学图不存在")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=3600", "Vary": "Cookie"})
 
 
 def _task_or_404(db: Session, code: str) -> Task:

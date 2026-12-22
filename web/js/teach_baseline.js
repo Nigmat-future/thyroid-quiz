@@ -524,12 +524,12 @@ async function handleSubmit(e) {
   try {
     await apiPost("/api/teach/baseline", payload);
     clearDraft();
-    showFeedback(3, "提交成功，正在进入病例作答工作台…", "success");
-    window.location.href = "/";
+    showFeedback(3, "提交成功，正在进入阅片教学…", "success");
+    window.location.replace("/teach/guide");
   } catch (err) {
     showFeedback(3, err.message || "提交失败，请检查网络后重试", "error");
     btn.disabled = false;
-    btn.textContent = "提交基线信息，进入病例作答";
+    btn.textContent = "提交基线信息，进入阅片教学";
   }
 }
 
