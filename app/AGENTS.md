@@ -27,6 +27,9 @@
 
 ## 关键不变量
 
+- 教学站只在首次有效同意和基线提交时分组，入口为 `routers/teach.py` 和 `services/trial_allocation.py`。
+  修改时同时检查分组记录、历史学员、并发名额与导出，详见 `docs/TEACHING-SITE.md`。
+
 - 生产环境默认 `SECRET_KEY` 必须拒绝启动。
 - doctor 在提交前不能获得 ground truth。
 - 已提交 attempt 不可通过普通答题接口继续修改。

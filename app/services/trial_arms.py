@@ -1,6 +1,6 @@
 """Four-group RCT helpers for the teaching site.
 
-- Random allocation on enrolment, capped per group (settings.trial_arm_capacity).
+- Baseline-triggered allocation is handled by trial_allocation.
 - Batches < settings.teach_training_batches are training; the rest are test (no AI).
 - AI is assigned by whole batches: group 2 gets batch 1, group 3 batches 1–3, group 4
   batches 1–5 (every question in those batches has AI); group 1 never gets AI.
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import random
-import secrets
 from collections.abc import Sequence
 
 from sqlalchemy import func, select
@@ -42,7 +41,7 @@ def trial_arm_capacity() -> int:
 
 
 def trial_arm_counts(db: Session) -> dict[str, int]:
-    # 只统计学员：注册后被改成作者/管理员的账号即使留着组别也不占名额
+    # 已分组的历史学员与新学员均计入，包括停用的账号。作者和管理员不占名额。
     rows = db.execute(
         select(User.trial_arm, func.count(User.id))
         .where(User.trial_arm.in_(ALL_TRIAL_ARMS), User.role == ROLE_DOCTOR)
@@ -54,23 +53,8 @@ def trial_arm_counts(db: Session) -> dict[str, int]:
     return counts
 
 
-def assign_trial_arm(db: Session, user: User, *, rng: random.Random | None = None) -> str | None:
-    """Randomly allocate a learner to a group that still has places. Idempotent.
-
-    Only learners (role=doctor) are allocated; admins/authors stay unassigned.
-    Returns the arm, or None when every group is full. Caller commits.
-    """
-    if user.trial_arm or user.role != ROLE_DOCTOR:
-        return user.trial_arm
-    capacity = trial_arm_capacity()
-    counts = trial_arm_counts(db)
-    open_arms = [arm for arm in ALL_TRIAL_ARMS if counts.get(arm, 0) < capacity]
-    if not open_arms:
-        return None
-    chooser = rng or secrets.SystemRandom()
-    user.trial_arm = chooser.choice(open_arms)
-    db.flush()
-    return user.trial_arm
+def enrollment_full(db: Session) -> bool:
+    return min(trial_arm_counts(db).values()) >= trial_arm_capacity()
 
 
 # ---------- 批次与 AI 剂量 ----------

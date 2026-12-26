@@ -217,7 +217,7 @@ class BaselineSubmitInput(BaseModel):
     # 四、学业情况
     academic_rank: str
     # 五、阅片与科研经验
-    thyroid_slides_viewed: str
+    thyroid_fna_slides_viewed: str
     ptc_features_familiarity: str
     microscope_experience: str
     research_experience: str
@@ -269,7 +269,7 @@ class BaselineSubmitInput(BaseModel):
             ("AI 工具使用频率", self.ai_usage_freq, BASELINE_AI_FREQ),
             ("是否用过医学影像 AI 辅助系统", self.used_medical_imaging_ai, BASELINE_YES_NO),
             ("学习成绩在专业中的大致位置", self.academic_rank, BASELINE_ACADEMIC_RANKS),
-            ("甲状腺病理图像阅片量", self.thyroid_slides_viewed, BASELINE_SLIDES_VIEWED),
+            ("甲状腺 FNA 涂片阅片量", self.thyroid_fna_slides_viewed, BASELINE_SLIDES_VIEWED),
             ("甲状腺乳头状癌典型镜下特征", self.ptc_features_familiarity, BASELINE_PTC_FAMILIARITY),
             ("显微镜阅片经历", self.microscope_experience, BASELINE_MICROSCOPE_EXP),
             ("科研项目/大创/学科竞赛", self.research_experience, BASELINE_RESEARCH_EXP),

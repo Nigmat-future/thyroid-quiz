@@ -7,12 +7,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.auth import require_role
+from app.config import settings
 from app.db import get_db
 from app.models import (
     ALL_ROLES,
     ALL_TRIAL_ARMS,
     CAREER_OTHER,
     ROLE_ADMIN,
+    ROLE_DOCTOR,
     Answer,
     AnswerFinalRevision,
     Attempt,
@@ -28,6 +30,7 @@ from app.schemas import UserAdminUpdate, UserPublic
 from app.schemas_admin import AdminUserSummary
 from app.security import hash_password
 from app.services.admin_user_metrics import summarize_users_metrics
+from app.services.trial_allocation import lock_enrollment
 
 admin_router = APIRouter(
     prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_role(ROLE_ADMIN))]
@@ -83,6 +86,8 @@ def update_user(
     actor: User = Depends(require_role(ROLE_ADMIN)),
     db: Session = Depends(get_db),
 ) -> User:
+    if settings.is_teaching_site and (payload.role is not None or payload.trial_arm is not None):
+        lock_enrollment(db)
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "用户不存在")
@@ -92,18 +97,22 @@ def update_user(
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"无效角色：{payload.role}")
         if user.id == actor.id and payload.role != ROLE_ADMIN:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能把自己降级")
+        if (
+            settings.is_teaching_site
+            and user.trial_arm
+            and user.role != payload.role
+            and ROLE_DOCTOR in (user.role, payload.role)
+        ):
+            raise HTTPException(status.HTTP_409_CONFLICT, "已分组账号不能变更学员身份")
         user.role = payload.role
 
     if payload.trial_arm is not None:
         cleaned_arm = payload.trial_arm.strip()
-        if not cleaned_arm:
-            user.trial_arm = None
-        else:
-            if cleaned_arm not in ALL_TRIAL_ARMS:
-                raise HTTPException(
-                    status.HTTP_400_BAD_REQUEST, f"无效实验分组：{payload.trial_arm}"
-                )
-            user.trial_arm = cleaned_arm
+        if cleaned_arm and cleaned_arm not in ALL_TRIAL_ARMS:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"无效实验分组：{payload.trial_arm}")
+        if settings.is_teaching_site and (cleaned_arm or None) != user.trial_arm:
+            raise HTTPException(status.HTTP_409_CONFLICT, "教学试验由系统随机分组，不能人工改组")
+        user.trial_arm = cleaned_arm or None
 
     if payload.is_active is not None:
         if user.id == actor.id and not payload.is_active:
@@ -144,11 +153,15 @@ def delete_user(
     actor: User = Depends(require_role(ROLE_ADMIN)),
     db: Session = Depends(get_db),
 ) -> None:
+    if settings.is_teaching_site:
+        lock_enrollment(db)
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "用户不存在")
     if user.id == actor.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能删除自己")
+    if settings.is_teaching_site and user.role == ROLE_DOCTOR and user.trial_arm:
+        raise HTTPException(status.HTTP_409_CONFLICT, "已分组学员不可删除，可停用账号")
 
     # 删该用户的基线表、后测问卷、设备日志 + attempts + answers
     db.execute(delete(UserBaseline).where(UserBaseline.user_id == user_id))

@@ -26,6 +26,9 @@ flowchart TB
     Login["login/register.html"] --> AuthJS["js/auth.js"]
     Home["index.html"] --> HomeJS["js/home.js"]
     Baseline["teach_baseline.html"] --> Guide["/teach/guide · teach_guide.js"]
+    Baseline --> Enroll["POST /api/teach/baseline · 同意与基线"]
+    Enroll --> Allocation["services/trial_allocation.py · 分层置换区组"]
+    Allocation --> AllocationDB["trial_allocations · 私有序列及已用位置"]
     TeachQuiz["teach_quiz.html · quiz.js"] --> Guide
     Guide --> GuideData["teach_guide_data.js · 图例分组及配对"]
     Guide --> TeachAPI["routers/teach.py · 教学图"]

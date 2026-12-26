@@ -416,6 +416,29 @@ class AnswerFinalRevision(Base):
     answer: Mapped[Answer] = relationship("Answer", back_populates="final_revisions")
 
 
+class TrialAllocation(Base):
+    """One position of a private permuted block. Legacy learners have no sequence row."""
+
+    __tablename__ = "trial_allocations"
+    __table_args__ = (
+        UniqueConstraint("stratum_key", "block_no", "position", name="uq_trial_alloc_slot"),
+        UniqueConstraint("user_id", name="uq_trial_alloc_user"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    method: Mapped[str] = mapped_column(String(32), server_default="stratified_block_v1")
+    stratum_key: Mapped[str] = mapped_column(String(128), index=True)
+    block_no: Mapped[int] = mapped_column(Integer)
+    block_size: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(Integer)
+    arm: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(16), server_default="open")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    strata_json: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class UserBaseline(Base):
     """教学评估站受试者知情同意与基线信息表（注册后首次必填）。"""
 

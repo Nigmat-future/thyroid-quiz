@@ -90,6 +90,8 @@ def create_or_resume_attempt(
     user: User = Depends(require_profile_complete),
     db: Session = Depends(get_db),
 ) -> AttemptInProgress:
+    if settings.is_teaching_site and user.role == ROLE_DOCTOR:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "请从教学工作台按分组和批次开始作答")
     task = _published_task_or_404(db, payload.task_code, user)
     batch_index = int(payload.batch_index or 0)
     if not _batch_exists(db, task.id, batch_index):

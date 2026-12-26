@@ -330,6 +330,10 @@ function openUserModal(user) {
   $("m-license-years").value = user.license_years ?? "";
   $("m-role").value = user.role;
   if ($("m-trial-arm")) $("m-trial-arm").value = user.trial_arm || "";
+  const assignedLearner = isTeachingSite && user.role === "doctor" && !!user.trial_arm;
+  $("m-role").disabled = assignedLearner;
+  $("m-delete").disabled = assignedLearner;
+  $("m-delete").title = assignedLearner ? "已分组学员可停用，不可删除" : "";
   $("m-active").checked = !!user.is_active;
   $("m-password").value = "";
   $("modal-feedback").textContent = "";
@@ -366,9 +370,6 @@ function bindUserModal() {
       career_stage: $("m-career").value || null,
       career_stage_other: $("m-career").value === "other" ? ($("m-career-other").value || null) : null,
     };
-    if (isTeachingSite && $("m-trial-arm")) {
-      payload.trial_arm = $("m-trial-arm").value;
-    }
     const licenseRaw = $("m-license-years").value.trim();
     payload.license_years = licenseRaw === "" ? null : Number(licenseRaw);
     const pw = $("m-password").value;

@@ -19,6 +19,7 @@ os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["STORAGE_DIR"] = str(_TEST_ROOT / "storage")
 os.environ["APP_ENV"] = "test"
 os.environ["SITE_PROFILE"] = "research"
+os.environ["TRIAL_BLOCK_SIZES"] = "[8,12]"  # Synthetic test configuration only
 
 # 2) 现在再导入 app，settings 会读到上面的 env。
 import pytest  # noqa: E402

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pydantic import StrictInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
     site_profile: str = "research"
     # 教学站随机对照：每组名额上限；前 N 个批次为训练阶段（之后为测试阶段，无 AI）
     trial_arm_capacity: int = 250
+    trial_block_sizes: tuple[StrictInt, ...] = ()
     teach_training_batches: int = 5
 
     database_url: str = f"sqlite:///{PROJECT_ROOT / 'data' / 'thyroid_quiz.db'}"
@@ -40,6 +42,18 @@ class Settings(BaseSettings):
     init_admin_username: str = "admin"
     init_admin_password: str = "admin123456"
     init_admin_display_name: str = "超级管理员"
+
+    @model_validator(mode="after")
+    def validate_allocation_config(self) -> Settings:
+        """Keep real block lengths in private deployment configuration."""
+        sizes = self.trial_block_sizes
+        if sizes or self.is_teaching_site:
+            if len(sizes) < 2 or len(set(sizes)) != len(sizes) or any(
+                size <= 0 or size % 4 for size in sizes
+            ):
+                msg = "TRIAL_BLOCK_SIZES 须为至少两个不同的四臂等量区组长度（JSON 数组）"
+                raise ValueError(msg)
+        return self
 
     @property
     def is_production(self) -> bool:

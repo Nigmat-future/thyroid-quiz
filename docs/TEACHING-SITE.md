@@ -6,6 +6,10 @@
 
 ## 部署
 
+教学站须先在服务私有环境中设置 `TRIAL_BLOCK_SIZES`，值为 JSON 正整数数组。
+至少包含两个不同的区组长度，均须为四的倍数。由独立维护随机化的人员保存实际值。
+正式研究参数、分配序列与数据库均不得提交到仓库。配置缺失或不合法时教学站拒绝启动。
+
 ```powershell
 $env:SITE_PROFILE = "teaching"
 $env:DATABASE_URL = "sqlite:///./data/teach.db"
@@ -44,9 +48,18 @@ uv run uvicorn app.main:app --port 8001
 - **四组**（`app/models.py` 的 `TRIAL_ARM_*` / `TRIAL_ARM_AI_BATCHES`）：AI 按整批分配。第一组全程无 AI；
   第二组第 1 批（100 题）全部有 AI；第三组第 1–3 批（300 题）；第四组第 1–5 批（500 题）。其余训练批和测试批 6–10 都独立作答。
   （`select_ai_question_ids` 的分层抽题仍保留，供批内按比例分配时使用，目前不会触发。）
-- **入组**：学员注册时（或首次进入时）在仍有名额的组之间随机分配。每组上限通过教学服务的环境变量
-  `TRIAL_ARM_CAPACITY` 设置，只统计学员角色。管理员在编辑账号时可查看实时配置（`GET /api/teach/arm-capacity`）。
-  四组都满后新学员不能开始作答。管理员可在后台手动改组。
+- **分配时点**：仅学员首次提交全部知情同意与有效基线时随机一次。注册、任务列表和开题均不分配。
+  同一份基线重试返回原记录，不能覆盖基线或改组。普通判读站的建卷入口不可用于教学学员。
+- **分层**：病理学已修完与未修完（未修读或在修），交叉入组前自报甲状腺 FNA 细胞学涂片图像
+  阅片量零张与至少一张。问卷保留三档，不做客观阅片前测。各层独立抽取区组长度，四臂等量随机排列。
+- **记录**：迁移 `0015` 仅新增 `trial_allocations`。基线、所取位置、分层依据和分组在同一事务保存。
+  基线 CSV 的 `allocation_method` 为 `stratified_block_v1` 时可使用 `trial_stratum`、`allocated_arm`、
+  `allocated_at`（UTC）复核。无新序列记录的已有组别标为 `legacy`，保留原组，不推算随机时点和分层。
+  旧版 `thyroid_slides_viewed`（组织切片）与新版 `thyroid_fna_slides_viewed`（FNA）分列，不互填。
+  导出不含区组大小、序号或待分配位置。
+- **名额**：`TRIAL_ARM_CAPACITY` 按组限制，计入已分组的历史学员和停用学员。已满组的位置标记
+  `skipped_full` 并按原序顺延，末期存在容量限制。全部满员时拒绝新入组且不写入基线。管理员可查看
+  当前配置（`GET /api/teach/arm-capacity`），可停用账号，不能改组、清组、删除已分组学员或变更其学员身份。
 - **题序**：同一批题目人人相同，顺序按 用户×批次 种子打乱，写入 `attempts.question_order_json`；学员接口只给本人题序位置，
   不给全局题号和来源备注（来源路径会泄露良恶性）。导出里的 `display_position` 是该学员看到的位置。
 - **精简注册与知情同意/基线表**：教学站 `/register`（`web/teach_register.html`）精简为「用户名 + 密码 + 确认密码」，注册后直接进入 `/teach/baseline`（`user_baselines` 表 + `users.baseline_completed_at`），基线表中的真实姓名与就读院校会自动回写到账号信息。管理员可从 `/api/teach/baseline/export.csv` 导出原始条目与自动计算的量表维度分，并在 `/admin` 用户列表直接查看「基线表 / 后测」完成状态。

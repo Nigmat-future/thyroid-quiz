@@ -11,6 +11,7 @@
 | 变更 | 首选测试 |
 |---|---|
 | 登录、角色、资料完整性 | `test_auth.py` |
+| 教学站分层随机、并发入组、历史名额与基线导出 | `test_trial_allocation.py`、`test_teach.py` |
 | 任务、题目、FNA 计分 | `test_tasks.py`, `test_fna_binary_scoring.py` |
 | 答题、提交、隐私 | `test_attempts.py`, `test_attempt_submission.py`, `test_doctor_result_privacy.py` |
 | 后台、用户与 attempt 指标 | `test_admin.py`, `test_admin_user_metrics.py`, `test_admin_attempt_metrics.py` |

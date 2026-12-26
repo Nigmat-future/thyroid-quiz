@@ -62,6 +62,8 @@ def _setup(
     _make_user(client, "doc1")
     _set_arm("doc1", arm)
     _login(client, "doc1")
+    baseline = _sample_baseline_payload(name="示例学员")
+    assert client.post("/api/teach/baseline", json=baseline).status_code == 201
     return author, questions
 
 
@@ -586,26 +588,28 @@ def _doctor(client: TestClient, username: str, arm: str | None = None) -> TestCl
     return doc
 
 
-def test_registration_randomizes_into_groups_until_each_is_full(
+def test_only_valid_baseline_randomizes_until_each_arm_is_full(
     client: TestClient, teaching: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "trial_arm_capacity", 1)
     _seed_rct_task(client)
     arms = []
     for i in range(4):
-        _doctor(client, f"rand{i}")
+        doc = _doctor(client, f"rand{i}")
+        assert _arm_of(f"rand{i}") is None
+        assert doc.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
         arms.append(_arm_of(f"rand{i}"))
     # 每组上限 1 人：4 人恰好各占一组，满组不再分入
     assert sorted(arms) == ["g1_ai0", "g2_ai100", "g3_ai300", "g4_ai500"]
 
     late = _doctor(client, "late")
+    assert late.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 409
+    assert not late.get("/api/teach/baseline").json()["completed"]
     assert _arm_of("late") is None
     task = late.get("/api/teach/tasks").json()[0]
     assert task["enrollment_full"] is True
     r = late.post("/api/teach/attempts", json={"task_code": "rct10", "batch_index": 0})
     assert r.status_code == 403
-
-    # 作者账号（注册时是学员、后改角色）即使留着组别也不占名额：上面 4 名学员仍各占一组
 
 
 def test_ai_is_assigned_by_whole_batches_and_never_in_test(
@@ -625,6 +629,7 @@ def test_ai_is_assigned_by_whole_batches_and_never_in_test(
     }
     for arm, pattern in expected.items():
         doc = _doctor(client, f"dose_{arm}", arm)
+        assert doc.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
         batches = doc.get("/api/teach/tasks").json()[0]["batches"]
         assert [b["phase"] for b in batches] == ["training"] * 5
         assert [b["effective_mode"] == "ai_review" for b in batches] == pattern
@@ -638,6 +643,7 @@ def test_ai_is_assigned_by_whole_batches_and_never_in_test(
     # 测试阶段：第四组也只能独立作答
     monkeypatch.setattr(settings, "teach_training_batches", 0)
     doc = _doctor(client, "dose_test_phase", "g4_ai500")
+    assert doc.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
     batch = doc.get("/api/teach/tasks").json()[0]["batches"][0]
     assert batch["phase"] == "test"
     att = _start(doc, "rct10")
@@ -656,6 +662,8 @@ def test_batches_unlock_in_order_and_order_is_shuffled_per_learner(
 
     a = _doctor(client, "order_a", "g1_ai0")
     b = _doctor(client, "order_b", "g1_ai0")
+    for doc in (a, b):
+        assert doc.post("/api/teach/baseline", json=_sample_baseline_payload()).status_code == 201
     batches = a.get("/api/teach/tasks").json()[0]["batches"]
     assert [x["unlocked"] for x in batches] == [True, False]
     r = a.post("/api/teach/attempts", json={"task_code": "rct10", "batch_index": 1})
@@ -745,13 +753,19 @@ def test_capacity_is_private_and_uses_teaching_settings(
     assert client.get(endpoint).status_code == 404
 
 
-def test_admin_can_override_group_and_rejects_unknown(client: TestClient, teaching: None) -> None:
+def test_admin_cannot_choose_or_change_teaching_arm(client: TestClient, teaching: None) -> None:
     admin = TestClient(client.app)
     _make_user(admin, "grp_admin", ROLE_ADMIN)
     _login(admin, "grp_admin")
     uid = _make_user(TestClient(client.app), "grp_doc")
-    assert admin.patch(f"/api/admin/users/{uid}", json={"trial_arm": "g3_ai300"}).status_code == 200
-    assert _arm_of("grp_doc") == "g3_ai300"
+    assert admin.patch(f"/api/admin/users/{uid}", json={"trial_arm": "g3_ai300"}).status_code == 409
+    assert _arm_of("grp_doc") is None
+    _set_arm("grp_doc", "g2_ai100")
+    assert admin.patch(f"/api/admin/users/{uid}", json={"trial_arm": ""}).status_code == 409
+    assert admin.patch(f"/api/admin/users/{uid}", json={"role": ROLE_AUTHOR}).status_code == 409
+    assert admin.delete(f"/api/admin/users/{uid}").status_code == 409
+    assert admin.patch(f"/api/admin/users/{uid}", json={"is_active": 0}).status_code == 200
+    assert _arm_of("grp_doc") == "g2_ai100"
     assert admin.patch(f"/api/admin/users/{uid}", json={"trial_arm": "full_100"}).status_code == 400
 
 
@@ -841,7 +855,7 @@ def _sample_baseline_payload(**overrides: object) -> dict[str, object]:
         # 1..6 = 4, 7..8 = 2 (反向后为 4), 9..10 = 5
         "ai_attitude": [4, 4, 4, 4, 4, 4, 2, 2, 5, 5],
         "academic_rank": "11%–30%",
-        "thyroid_slides_viewed": "1–9 张",
+        "thyroid_fna_slides_viewed": "1–9 张",
         "ptc_features_familiarity": "能辨认出部分",
         "microscope_experience": "实验课看过",
         "research_experience": "参加过 1 项",
@@ -937,6 +951,8 @@ def test_baseline_submission_validation_and_csv_scoring(
     row = rows[0]
     assert row["username"] == "base_stu"
     assert row["trial_arm"] == "g2_ai100"
+    assert row["allocation_method"] == "legacy"
+    assert row["trial_stratum"] == row["allocated_at"] == ""
     assert "scholarship_or_baoyan" not in row
     assert row["ai_att_dim1_usage_mean"] == "4.000"
     assert row["ai_att_dim2_trust_mean"] == "4.000"
@@ -976,6 +992,7 @@ def test_teaching_minimal_registration_and_baseline_profile_sync(
     body = resp.json()
     assert body["profile_complete"] is True
     assert body["baseline_completed"] is False
+    assert _arm_of("stu_fast") is None
     assert body["post_training_completed"] is False
 
     # 提交基线表后，真实姓名与院校自动同步到用户表
@@ -988,6 +1005,7 @@ def test_teaching_minimal_registration_and_baseline_profile_sync(
     assert me["display_name"] == "李同学"
     assert me["work_hospital"] == "中山大学医学院"
     assert me["baseline_completed"] is True
+    assert _arm_of("stu_fast") is not None
 
 
 def test_research_site_still_requires_full_registration_fields(client: TestClient) -> None:

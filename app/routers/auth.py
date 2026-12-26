@@ -100,12 +100,6 @@ def register(payload: UserCreate, request: Request, db: Session = Depends(get_db
     )
     db.add(user)
     try:
-        if settings.is_teaching_site:
-            # 教学站：注册即随机入组（只在尚有名额的组之间抽取）
-            from app.services.trial_arms import assign_trial_arm
-
-            db.flush()
-            assign_trial_arm(db, user)
         db.commit()
     except IntegrityError:
         db.rollback()

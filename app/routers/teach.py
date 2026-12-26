@@ -41,6 +41,7 @@ from app.models import (
     Attempt,
     Question,
     Task,
+    TrialAllocation,
     User,
     UserBaseline,
     UserDeviceLog,
@@ -66,12 +67,13 @@ from app.services.answers import to_snapshot
 from app.services.attempt_views import build_in_progress_view
 from app.services.device_log import record_device_event
 from app.services.fna import is_answer_correct
+from app.services.trial_allocation import allocate_at_baseline, lock_enrollment
 from app.services.trial_arms import (
     ai_enabled_ids_for_attempt,
-    assign_trial_arm,
     batch_ai_share,
     batch_phase,
     effective_batch_mode,
+    enrollment_full,
     select_ai_question_ids,
     shuffled_question_order,
     trial_arm_capacity,
@@ -149,11 +151,12 @@ def list_teach_tasks(
     user: User = Depends(require_profile_complete),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    """已发布任务 × 批次 × 模式的入口状态。学员首次进入时随机入组。"""
+    """查询入口状态，不在读取任务时分组。"""
     record_device_event(db, user_id=user.id, request=request, event_type="visit")
-    if user.role == ROLE_DOCTOR and not user.trial_arm:
-        if assign_trial_arm(db, user) is not None:
-            db.commit()
+    learner = user.role == ROLE_DOCTOR
+    needs_baseline = learner and not user.baseline_completed
+    pending = learner and (needs_baseline or not user.trial_arm)
+    full = learner and not user.trial_arm and enrollment_full(db)
     tasks = db.scalars(select(Task).where(Task.is_published == 1).order_by(Task.id)).all()
     out: list[dict] = []
     for task in tasks:
@@ -210,7 +213,7 @@ def list_teach_tasks(
         batch_rows = []
         for batch_index in ordered_batches:
             ids = batches[batch_index]
-            ai_ready = all(question_id in with_ai for question_id in ids)
+            ai_ready = not pending and all(question_id in with_ai for question_id in ids)
             effective_mode = effective_batch_mode(user.trial_arm, batch_index, ai_ready)
             share = batch_ai_share(user.trial_arm, batch_index) if ai_ready else 0.0
             ai_count = (
@@ -219,7 +222,9 @@ def list_teach_tasks(
                 else min(len(ids), max(1, round(len(ids) * share)))
             )
             earlier = [b for b in ordered_batches if b < batch_index]
-            unlocked = not gate_batches or all(b in submitted_batches for b in earlier)
+            unlocked = not gate_batches or (
+                not pending and all(b in submitted_batches for b in earlier)
+            )
             modes = {}
             for mode in ALL_ATTEMPT_MODES:
                 attempt = by_key.get((batch_index, mode))
@@ -267,7 +272,8 @@ def list_teach_tasks(
                 "answer_options": task.answer_options,
                 "trial_arm": user.trial_arm,
                 "trial_arm_label": TRIAL_ARM_LABELS.get(user.trial_arm or "", ""),
-                "enrollment_full": user.role == ROLE_DOCTOR and not user.trial_arm,
+                "baseline_required": needs_baseline,
+                "enrollment_full": full,
                 "post_training_completed": user.post_training_completed,
                 "training_batches": settings.teach_training_batches,
                 "n_questions": len(questions),
@@ -292,10 +298,11 @@ def create_or_resume_teach_attempt(
     question_ids = _batch_question_ids(db, task.id, payload.batch_index)
     if not question_ids:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "该批次不存在或暂无题目")
-    if user.role == ROLE_DOCTOR and not user.trial_arm:
-        if assign_trial_arm(db, user) is None:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "本研究四个组的名额均已满")
-        db.commit()
+    if user.role == ROLE_DOCTOR:
+        if not user.baseline_completed:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "请先完成知情同意与基线信息表")
+        if not user.trial_arm:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "尚未获得研究名额，请联系研究者")
     with_ai = _ai_question_ids(db, task.id)
     ai_ready = all(question_id in with_ai for question_id in question_ids)
     # 作答模式由分组与批次决定（训练批次按组提供 AI，测试批次一律独立作答），不听前端
@@ -855,28 +862,31 @@ def submit_my_baseline(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BaselineView:
+    lock_enrollment(db)
+    db.refresh(user)
+    if not user.is_active:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "账号已停用")
     now = datetime.utcnow()
     consent_dict = payload.consent.model_dump()
     data_dict = payload.model_dump(exclude={"consent"})
     row = db.scalar(select(UserBaseline).where(UserBaseline.user_id == user.id))
-    if row is None:
-        row = UserBaseline(
-            user_id=user.id,
-            consent_confirmed=1,
-            consent_items_json=json.dumps(consent_dict, ensure_ascii=False),
-            payload_json=json.dumps(data_dict, ensure_ascii=False),
-            created_at=now,
-            updated_at=now,
-        )
-        db.add(row)
-    else:
-        row.consent_confirmed = 1
-        row.consent_items_json = json.dumps(consent_dict, ensure_ascii=False)
-        row.payload_json = json.dumps(data_dict, ensure_ascii=False)
-        row.updated_at = now
-
-    if user.baseline_completed_at is None:
-        user.baseline_completed_at = now
+    if row is not None:
+        original = _baseline_view(user, row)
+        if original.consent != consent_dict or original.payload != data_dict:
+            raise HTTPException(status.HTTP_409_CONFLICT, "已提交的基线资料已锁定，无法覆盖")
+        return original
+    if not allocate_at_baseline(db, user, payload, now):
+        raise HTTPException(status.HTTP_409_CONFLICT, "研究名额已满，未提交基线资料")
+    row = UserBaseline(
+        user_id=user.id,
+        consent_confirmed=1,
+        consent_items_json=json.dumps(consent_dict, ensure_ascii=False),
+        payload_json=json.dumps(data_dict, ensure_ascii=False),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(row)
+    user.baseline_completed_at = now
     user.display_name = payload.name
     user.work_hospital = payload.school
     db.commit()
@@ -927,6 +937,11 @@ _BASELINE_EXPORT_HEADER = [
     "cfq_mental_score",
     "cfq_total_score",
     "cfq_binary_score",
+    "thyroid_fna_slides_viewed",
+    "allocation_method",
+    "trial_stratum",
+    "allocated_arm",
+    "allocated_at",
 ]
 
 
@@ -948,11 +963,13 @@ def _export_baseline_rows(db: Session) -> Iterator[bytes]:
     yield b"\xef\xbb\xbf" + flush()
 
     rows = db.execute(
-        select(UserBaseline, User)
+        select(UserBaseline, User, TrialAllocation)
+        .select_from(UserBaseline)
         .join(User, User.id == UserBaseline.user_id)
+        .outerjoin(TrialAllocation, TrialAllocation.user_id == User.id)
         .order_by(UserBaseline.created_at.asc(), UserBaseline.id.asc())
     ).all()
-    for baseline, user in rows:
+    for baseline, user, allocation in rows:
         try:
             consent = json.loads(baseline.consent_items_json or "{}")
         except (TypeError, ValueError):
@@ -1026,6 +1043,11 @@ def _export_baseline_rows(db: Session) -> Iterator[bytes]:
                 cfq_ment,
                 cfq_tot,
                 cfq_bin,
+                data.get("thyroid_fna_slides_viewed", ""),
+                allocation.method if allocation else ("legacy" if user.trial_arm else ""),
+                allocation.stratum_key if allocation else "",
+                allocation.arm if allocation else "",
+                allocation.assigned_at.isoformat() if allocation and allocation.assigned_at else "",
             ]
         )
         yield flush()
