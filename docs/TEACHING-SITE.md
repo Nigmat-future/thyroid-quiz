@@ -44,8 +44,9 @@ uv run uvicorn app.main:app --port 8001
 - **四组**（`app/models.py` 的 `TRIAL_ARM_*` / `TRIAL_ARM_AI_BATCHES`）：AI 按整批分配。第一组全程无 AI；
   第二组第 1 批（100 题）全部有 AI；第三组第 1–3 批（300 题）；第四组第 1–5 批（500 题）。其余训练批和测试批 6–10 都独立作答。
   （`select_ai_question_ids` 的分层抽题仍保留，供批内按比例分配时使用，目前不会触发。）
-- **入组**：学员注册时（或首次进入时）在仍有名额的组之间随机分配，每组上限 `settings.trial_arm_capacity`（默认 250）；
-  只统计学员角色。四组都满后新学员不能开始作答。管理员可在后台手动改组。
+- **入组**：学员注册时（或首次进入时）在仍有名额的组之间随机分配。每组上限通过教学服务的环境变量
+  `TRIAL_ARM_CAPACITY` 设置，只统计学员角色。管理员在编辑账号时可查看实时配置（`GET /api/teach/arm-capacity`）。
+  四组都满后新学员不能开始作答。管理员可在后台手动改组。
 - **题序**：同一批题目人人相同，顺序按 用户×批次 种子打乱，写入 `attempts.question_order_json`；学员接口只给本人题序位置，
   不给全局题号和来源备注（来源路径会泄露良恶性）。导出里的 `display_position` 是该学员看到的位置。
 - **精简注册与知情同意/基线表**：教学站 `/register`（`web/teach_register.html`）精简为「用户名 + 密码 + 确认密码」，注册后直接进入 `/teach/baseline`（`user_baselines` 表 + `users.baseline_completed_at`），基线表中的真实姓名与就读院校会自动回写到账号信息。管理员可从 `/api/teach/baseline/export.csv` 导出原始条目与自动计算的量表维度分，并在 `/admin` 用户列表直接查看「基线表 / 后测」完成状态。

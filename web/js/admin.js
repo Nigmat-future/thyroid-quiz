@@ -716,6 +716,15 @@ function bindFilter() {
   $("f-arm-wrap")?.classList.toggle("hidden", !isTeachingSite);
   $("m-trial-arm-wrap")?.classList.toggle("hidden", !isTeachingSite);
   if (!(await ensureAdmin())) return;
+  if (isTeachingSite && $("m-arm-capacity")) {
+    apiGet("/api/teach/arm-capacity").then(({ per_arm }) => {
+      if (Number.isInteger(per_arm)) {
+        $("m-arm-capacity").textContent = `，每组上限 ${per_arm} 人`;
+      }
+    }).catch(() => {
+      $("m-arm-capacity").textContent = "，暂时无法读取每组上限";
+    });
+  }
   bindCareerStageField({
     stageId: "m-career",
     otherWrapId: "m-career-other-wrap",

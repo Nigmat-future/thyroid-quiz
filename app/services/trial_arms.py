@@ -37,6 +37,10 @@ PHASE_TEST = "test"
 # ---------- 入组 ----------
 
 
+def trial_arm_capacity() -> int:
+    return max(0, int(settings.trial_arm_capacity))
+
+
 def trial_arm_counts(db: Session) -> dict[str, int]:
     # 只统计学员：注册后被改成作者/管理员的账号即使留着组别也不占名额
     rows = db.execute(
@@ -58,7 +62,7 @@ def assign_trial_arm(db: Session, user: User, *, rng: random.Random | None = Non
     """
     if user.trial_arm or user.role != ROLE_DOCTOR:
         return user.trial_arm
-    capacity = max(0, int(settings.trial_arm_capacity))
+    capacity = trial_arm_capacity()
     counts = trial_arm_counts(db)
     open_arms = [arm for arm in ALL_TRIAL_ARMS if counts.get(arm, 0) < capacity]
     if not open_arms:

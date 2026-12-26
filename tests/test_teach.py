@@ -727,6 +727,24 @@ def test_lock_endpoint_refuses_ai_questions(client: TestClient, teaching: None) 
     assert next(a for a in snap if a["question_id"] == qid)["first_locked"] is True
 
 
+def test_capacity_is_private_and_uses_teaching_settings(
+    client: TestClient, teaching: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endpoint = "/api/teach/arm-capacity"
+    assert client.get(endpoint).status_code == 401
+    assert _doctor(client, "capacity_doc").get(endpoint).status_code == 403
+    _make_user(client, "capacity_admin", ROLE_ADMIN)
+    _login(client, "capacity_admin")
+    monkeypatch.setattr(settings, "trial_arm_capacity", 17)
+    response = client.get(endpoint)
+    assert response.json() == {"per_arm": 17}
+    assert "no-store" in response.headers["cache-control"]
+    monkeypatch.setattr(settings, "trial_arm_capacity", -1)
+    assert client.get(endpoint).json() == {"per_arm": 0}
+    monkeypatch.setattr(settings, "site_profile", "research")
+    assert client.get(endpoint).status_code == 404
+
+
 def test_admin_can_override_group_and_rejects_unknown(client: TestClient, teaching: None) -> None:
     admin = TestClient(client.app)
     _make_user(admin, "grp_admin", ROLE_ADMIN)
@@ -762,6 +780,9 @@ def test_new_ux_navigation_lightbox_and_admin_matrix_assets() -> None:
     assert "lock_first_answer" in quiz_js
     assert "f-query" in admin_html
     assert "m-trial-arm" in admin_html
+    assert 'id="m-arm-capacity"' in admin_html
+    assert "每组上限" not in admin_html
+    assert "/api/teach/arm-capacity" in admin_js
     assert "syncUrlState" in admin_js
     assert "attempt-thumb-btn" in detail_js
     assert "ai_disagree_reason" in detail_js

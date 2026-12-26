@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from datetime import datetime
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -74,6 +74,7 @@ from app.services.trial_arms import (
     effective_batch_mode,
     select_ai_question_ids,
     shuffled_question_order,
+    trial_arm_capacity,
 )
 
 
@@ -85,6 +86,14 @@ def _require_teaching_site() -> None:
 teach_router = APIRouter(
     prefix="/api/teach", tags=["teach"], dependencies=[Depends(_require_teaching_site)]
 )
+
+
+@teach_router.get("/arm-capacity")
+def get_arm_capacity(_: User = Depends(require_role(ROLE_ADMIN))) -> JSONResponse:
+    return JSONResponse(
+        {"per_arm": trial_arm_capacity()},
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @teach_router.get("/guide/images/{number}", response_class=FileResponse)
